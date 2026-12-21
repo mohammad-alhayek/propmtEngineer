@@ -1,0 +1,317 @@
+{
+  "_comment": "Single source of model data. Every field cites a source id from sources; null/disabled means unverified. Approved in increment 2A (2026-12-21).",
+  "lastVerified": "2026-12-21",
+  "pricingNote": "Estimated from published list prices (standard tier, per 1M tokens, output includes thinking). Dates compared in UTC; Google states no time zone for the 2027-01-01 change.",
+  "api": {
+    "method": "generateContent",
+    "apiVersion": "v1beta",
+    "apiVersionEvidence": [
+      "gc-method"
+    ],
+    "note": "SDK 3.12.0 defaults to 'v1' (probe-verified, class B) while the generateContent reference documents POST /v1beta/models/{model}:generateContent (class A). The gateway must set apiVersion explicitly."
+  },
+  "sources": {
+    "models": {
+      "url": "https://aistudio.google.com/docs/models",
+      "requestedAs": "https://ai.google.dev/gemini-api/docs/models",
+      "class": "A",
+      "sha256": "3e775dc00a6f88917416b356a71a3decb0cd1a6daec4ff7a0ea553ebaf33015d"
+    },
+    "pricing": {
+      "url": "https://aistudio.google.com/docs/pricing",
+      "requestedAs": "https://ai.google.dev/gemini-api/docs/pricing",
+      "class": "A",
+      "sha256": "7891643b0be922474a262954e1d09eea1a5877abe03d2c0a234c77f482255de3"
+    },
+    "gc-method": {
+      "url": "https://aistudio.google.com/api-reference/generate-content/generate-content",
+      "requestedAs": "https://ai.google.dev/api/generate-content",
+      "class": "A",
+      "sha256": "a7f4912ec05e20732cd0860e84a9c1881ced7dd0373dc58f0c6b027f99c0d1a8"
+    },
+    "thinking": {
+      "url": "https://aistudio.google.com/docs/thinking",
+      "requestedAs": "https://ai.google.dev/gemini-api/docs/thinking",
+      "class": "A (describes the Interactions API parameter `thinking_level`; NOT accepted as generateContent evidence)",
+      "sha256": "87ef0341b014dd7ab808cee3cad89daf6c34850ad08c8ff79e23b8ec132df745"
+    },
+    "caching": {
+      "url": "https://aistudio.google.com/docs/caching",
+      "requestedAs": "https://ai.google.dev/gemini-api/docs/caching",
+      "class": "A",
+      "sha256": "8cbed79fa0a91b30ddc60b8d30f0be1661a29a6290326c5af6a56ccb51b0859a"
+    },
+    "model-3.8-flash": {
+      "url": "https://aistudio.google.com/docs/models/gemini-3.8-flash",
+      "class": "A",
+      "sha256": "5253493950ce00fde05e32b9e231dcba5aae9c31386c9ebee345828370a5714a"
+    },
+    "model-3.6-flash": {
+      "url": "https://aistudio.google.com/docs/models/gemini-3.6-flash",
+      "class": "A",
+      "sha256": "c23c0c5a3af6880b3ddec58b7de5692669c440b10e971827831151f264472f7b"
+    },
+    "model-3.5-flash-lite": {
+      "url": "https://aistudio.google.com/docs/models/gemini-3.5-flash-lite",
+      "class": "A",
+      "sha256": "76f9f2276f152ba71d6de6ee514158c9eb45067e91e912c7b273ba17c38550b8"
+    },
+    "model-3.1-flash-lite": {
+      "url": "https://aistudio.google.com/docs/models/gemini-3.1-flash-lite",
+      "class": "A",
+      "sha256": "bd27d4b5c3ef6b0d8e38e3d160acaf2fc71b38e3dded79fb62845223637b3d20"
+    },
+    "model-3.1-pro-preview": {
+      "url": "https://aistudio.google.com/docs/models/gemini-3.1-pro-preview",
+      "class": "A",
+      "sha256": "2244930167bf4ecd243bd149427942fa43b8280604cdf35d278172720884e301"
+    },
+    "sdk-3.12.0": {
+      "url": "https://registry.npmjs.org/@google/genai/-/genai-3.12.0.tgz",
+      "class": "B",
+      "integrity": "sha512-q3R6b2ROsL2NBT+JJkYwGdLPgrdozU9JX7qZXBfjwKWX6M6+zLI7P37etxrbR9EIHOo9UR0+kVyrIrPUq/virg=="
+    }
+  },
+  "samplingParameters": {
+    "temperature": {
+      "range": [
+        0,
+        2
+      ],
+      "evidence": [
+        "gc-method"
+      ],
+      "quote": "Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models."
+    },
+    "topP": {
+      "range": null,
+      "evidence": [
+        "gc-method"
+      ],
+      "note": "No numeric range is stated. The application enforces [0, 1] as its own input rule; this is not a provider claim."
+    }
+  },
+  "models": [
+    {
+      "id": "gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash",
+      "recommended": true,
+      "status": "stable",
+      "statusEvidence": [
+        "model-3.8-flash",
+        "models"
+      ],
+      "outputTokenLimit": 65536,
+      "outputTokenLimitEvidence": [
+        "model-3.8-flash"
+      ],
+      "thinking": {
+        "supported": true,
+        "kind": "level",
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "canDisable": false,
+        "evidence": [
+          "model-3.8-flash",
+          "gc-method"
+        ],
+        "quote": "Thinking: Supported (low, medium, high). Note: `minimal` is not supported and returns an error.",
+        "verification": "verified: model page states the levels API-agnostically; generateContent reference defines thinkingConfig.thinkingLevel"
+      },
+      "samplingIgnored": true,
+      "samplingIgnoredEvidence": [
+        "gc-method"
+      ],
+      "pricing": [
+        {
+          "effectiveFrom": "2000-01-01",
+          "effectiveThrough": "2026-12-31",
+          "inputPerM": 0.75,
+          "cachedInputPerM": 0.075,
+          "outputPerM": 3.75,
+          "evidence": [
+            "pricing"
+          ]
+        },
+        {
+          "effectiveFrom": "2027-01-01",
+          "inputPerM": 1.5,
+          "cachedInputPerM": 0.15,
+          "outputPerM": 7.5,
+          "evidence": [
+            "pricing"
+          ]
+        }
+      ],
+      "outputPriceIncludesThinking": true
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "label": "Gemini 3.6 Flash",
+      "recommended": true,
+      "status": "stable",
+      "statusEvidence": [
+        "model-3.6-flash",
+        "models"
+      ],
+      "outputTokenLimit": 65536,
+      "outputTokenLimitEvidence": [
+        "model-3.6-flash"
+      ],
+      "thinking": {
+        "supported": true,
+        "kind": "level",
+        "levels": null,
+        "canDisable": false,
+        "evidence": [
+          "model-3.6-flash"
+        ],
+        "verification": "UNVERIFIED levels: the model page says only 'supported'. The levels (minimal, low, medium, high) appear only in the thinking page table, which documents the Interactions API parameter. Thinking control is DISABLED until a generateContent-specific source confirms them."
+      },
+      "samplingIgnored": true,
+      "samplingIgnoredEvidence": [
+        "gc-method"
+      ],
+      "pricing": [
+        {
+          "effectiveFrom": "2000-01-01",
+          "effectiveThrough": "2026-12-31",
+          "inputPerM": 0.75,
+          "cachedInputPerM": 0.075,
+          "outputPerM": 3.75,
+          "evidence": [
+            "pricing"
+          ]
+        },
+        {
+          "effectiveFrom": "2027-01-01",
+          "inputPerM": 1.5,
+          "cachedInputPerM": 0.15,
+          "outputPerM": 7.5,
+          "evidence": [
+            "pricing"
+          ]
+        }
+      ],
+      "outputPriceIncludesThinking": true
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "label": "Gemini 3.5 Flash-Lite",
+      "recommended": true,
+      "status": "stable",
+      "statusEvidence": [
+        "model-3.5-flash-lite",
+        "models"
+      ],
+      "outputTokenLimit": 65536,
+      "outputTokenLimitEvidence": [
+        "model-3.5-flash-lite"
+      ],
+      "thinking": {
+        "supported": true,
+        "kind": "level",
+        "levels": null,
+        "canDisable": false,
+        "evidence": [
+          "model-3.5-flash-lite"
+        ],
+        "verification": "UNVERIFIED levels (see gemini-3.6-flash). Thinking control DISABLED."
+      },
+      "samplingIgnored": null,
+      "samplingIgnoredNote": "UNVERIFIED: 'Gemini 3.6 Flash and newer' does not unambiguously include 3.5 Flash-Lite.",
+      "pricing": [
+        {
+          "effectiveFrom": "2000-01-01",
+          "inputPerM": 0.3,
+          "cachedInputPerM": 0.03,
+          "outputPerM": 2.5,
+          "note": "Input price listed for text / image / video / audio.",
+          "evidence": [
+            "pricing"
+          ]
+        }
+      ],
+      "outputPriceIncludesThinking": true
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "label": "Gemini 3.1 Flash-Lite",
+      "recommended": true,
+      "status": "stable",
+      "statusEvidence": [
+        "model-3.1-flash-lite",
+        "models"
+      ],
+      "outputTokenLimit": 65536,
+      "outputTokenLimitEvidence": [
+        "model-3.1-flash-lite"
+      ],
+      "thinking": {
+        "supported": true,
+        "kind": "level",
+        "levels": null,
+        "canDisable": false,
+        "evidence": [
+          "model-3.1-flash-lite"
+        ],
+        "verification": "UNVERIFIED levels (see gemini-3.6-flash). Thinking control DISABLED."
+      },
+      "samplingIgnored": null,
+      "samplingIgnoredNote": "Not claimed by any source for this model (it is older than 3.6). Treated as unknown.",
+      "pricing": [
+        {
+          "effectiveFrom": "2000-01-01",
+          "inputPerM": 0.25,
+          "cachedInputPerM": 0.025,
+          "outputPerM": 1.5,
+          "note": "Text input rate. Audio is priced higher ($0.50 / $0.05) but the app sends text only.",
+          "evidence": [
+            "pricing"
+          ]
+        }
+      ],
+      "outputPriceIncludesThinking": true
+    }
+  ],
+  "excluded": [
+    {
+      "id": "gemini-4-carbon, gemini-4-neon, gemini-helium, gemini-4-hydrogen",
+      "reason": "No Stable/Preview label on the models page; cache-write pricing changes on 2027-01-12 (caching + pricing pages), so the cached/uncached cost model would be incomplete; every other current candidate already satisfies the product."
+    },
+    {
+      "id": "gemini-4-argon",
+      "reason": "Deprecated; requests route to gemini-4-carbon from 2026-12-15."
+    },
+    {
+      "id": "gemini-3-flash-preview",
+      "reason": "Preview; price read only from the unverified tail of an earlier fetch. Re-verify if wanted."
+    },
+    {
+      "id": "gemini-3-pro-preview",
+      "reason": "Listed as shut down on the models page."
+    },
+    {
+      "id": "gemini-2.5-flash, gemini-2.5-pro",
+      "reason": "Deprecated; requests are rerouted."
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "reason": "Not deprecated but access limited to previous users; thinking default differs (off)."
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "reason": "Preview model; excluded by approval at the 2A gate."
+    }
+  ],
+  "unverified": [
+    "thinkingBudget: reference defines `integer` without per-model rules; the semantics '0 disables, -1 automatic' come only from SDK type comments (class B). Rejected for every model.",
+    "Per-model thinking levels for generateContent on 3.6-flash, 3.5-flash-lite, 3.1-flash-lite, 3.1-pro-preview.",
+    "Whether maxOutputTokens includes thinking tokens on generateContent (the 'including thought tokens' text is in the Interactions section).",
+    "Time zone in which the 2027-01-01 price change takes effect.",
+    "Whether models.get consumes any quota."
+  ]
+}

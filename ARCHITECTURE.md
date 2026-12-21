@@ -28,7 +28,9 @@ Validation is hand-written, typed against `shared/` (no zod unless approved late
 
 ```ts
 ApiResult<T> = {ok:true,data:T} | {ok:false,error:{code,message}}
-// codes: BUDGET_EXCEEDED, BUSY, NO_KEY, PROVIDER_ERROR, INVALID_INPUT, USAGE_FILE_CORRUPT
+// codes: BUDGET_EXCEEDED, BUSY, NO_KEY, PROVIDER_ERROR, PROVIDER_TIMEOUT, INVALID_INPUT, USAGE_FILE_CORRUPT,
+//        USAGE_UNRELIABLE, IDEMPOTENCY_CONFLICT, FORBIDDEN, NOT_FOUND, METHOD_NOT_ALLOWED,
+//        PAYLOAD_TOO_LARGE, UNSUPPORTED_MEDIA_TYPE, INTERNAL
 
 PromptInput { systemPrompt?: string, userPrompt: string }
 ThinkingConfig = {mode:'off'} | {mode:'level', level} | {mode:'budget', budgetTokens}   // discriminated union, validated against model capabilities
@@ -61,16 +63,19 @@ Cost: `(prompt − cached)·inRate + cached·cachedRate + (output + thinking)·o
 | `POST /api/compare` | external, generation | Runs one attempt at a time; see below. |
 | `POST /api/enhance`, `POST /api/evaluate` | external, generation | Optional, explicit. |
 
-All external endpoints are tagged in code. A guard test fails if any is called on load/navigation.
+The route table (`server/src/routes.ts`) drives method validation, the local/external class and request logging. `/api/generate` returns `ok:true` with `outcome` = completed | truncated | incomplete | blocked; a blocked result has empty text and a `blockReason`/`finishReason`, and is never a usable success. All external endpoints are tagged in code. A guard test fails if any is called on load/navigation.
 
 ## Budget & concurrency
 
 - `server/data/usage.json` holds settings, pending reservations, and a per-day record: `generation` and `nonGeneration` counters, success/failure counts, token totals (prompt/output/thinking/cached/total), estimated-cost totals, usage by operation (generate, compare, enhance, evaluate, keyTest), and missing-metric counts per metric. It never stores API keys, prompts, or responses.
+- Defaults: 30 generation and 5 non-generation requests per day; default max output tokens 1024. A stored settings triple equal to the previous defaults (30/20/2048) is treated as never edited and moved to the current defaults; any other stored values are kept. History is never touched.
 - Writes: temp file + atomic rename, under one in-process mutex.
 - **Reserve then settle.** Generation requests reserve before the provider call. Comparison reserves `2 × runsPerPrompt` up front, and is rejected whole if it does not fit. Refund only requests confirmed not to have reached the provider (e.g. local validation failure, connection refused before send); anything ambiguous stays counted. Reservations are persisted before the provider call; after a restart, unresolved reservations are conservatively counted as used.
 - Idempotency: client `requestId`; duplicate → `BUSY` or the original result. One in-flight external request per action; UI also disables the control.
 - **Corrupt file:** back it up (`usage.json.corrupt-<ts>`), then block all AI execution with `USAGE_FILE_CORRUPT` until the user explicitly approves a reset via `POST /api/usage/reset`. The blocked state is persisted (marker file `server/data/usage.blocked`) so it survives restarts until that reset.
-- Provider calls: fixed timeout (default 60 s, configurable) via `AbortSignal`; automatic retries disabled, including SDK retries where configurable (verify the option in Phase 2). Locks are released in `finally`. Ambiguous outcomes (timeout, drop after send) count against the budget.
+- **Degraded state:** if usage cannot be persisted, the store becomes `degraded` and refuses all provider calls (`USAGE_UNRELIABLE`). Like `blocked`, it is left only through `POST /api/usage/reset` (never while requests are in flight). Fixing the disk alone does not re-enable calls.
+- Idempotency: scope = operation + API-key generation + requestId; the request fingerprint (SHA-256) decides replay vs `IDEMPOTENCY_CONFLICT`. Limits: 50 entries, 10 min, 4 MB; in-flight entries are never evicted; outcomes (including failures) are stored once a provider call may have happened.
+- Provider calls: application deadline 60 s (the SDK timeout and AbortSignal are only requests; they do not prove the provider stopped). After a deadline the reservation settles as ambiguous and the call is tracked as an orphan (max 2, then BUSY) until its promise really settles. Original note: fixed timeout (default 60 s, configurable) via `AbortSignal`; automatic retries disabled, including SDK retries where configurable (verify the option in Phase 2). Locks are released in `finally`. Ambiguous outcomes (timeout, drop after send) count against the budget.
 - Day rollover uses the server's local date. Single server instance assumed.
 
 ## Comparison execution
@@ -90,7 +95,7 @@ All external endpoints are tagged in code. A guard test fails if any is called o
 
 Single source of model list, capabilities (thinking support/levels), and pricing, with `lastVerified`. Validated at startup. Unknown model or missing rate ⇒ cost `N/A`.
 
-Provisional snapshot from Google docs on 2026-12-21; unverified claims stay provisional until confirmed in Phase 2:
+Verified against Google docs on 2026-12-21 (increment 2A; evidence per field in `models.json`). Registry: gemini-3.8-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite (all stable); the gateway sets `apiVersion: v1beta`, `retryOptions.attempts = 1` and `automaticContinuation: false` (pinned by tests against @google/genai 3.12.0). Thinking control is enabled only for gemini-3.8-flash (low/medium/high); budget mode is rejected everywhere. Cost is null unless prompt, output, thinking and cached counts are all reported. Earlier provisional notes:
 - Pricing is per 1M tokens; output price includes thinking tokens; only `gemini-3.1-pro-preview` has prompt-size tiers (≤/> 200k); `gemini-3.8-flash` and `gemini-3.6-flash` prices change on 2027-01-01.
 - Thinking is configured via `thinking_level` (levels vary per model; "minimal" is near-off, not off). Only `gemini-2.5-flash-lite` defaults to off. No documented numeric budget for levels.
 - **Unverified:** the fetched thinking page described the Interactions API, and the pricing page was truncated. In Phase 2, verify token metadata semantics (field names, whether output excludes thinking, cached as subset of prompt) and pricing units against the official `generateContent` documentation and `@google/genai` types. Mocked fixtures are not evidence of provider semantics. Until verified, affected fields stay `null` and costs `N/A`.

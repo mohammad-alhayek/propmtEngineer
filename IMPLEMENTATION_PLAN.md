@@ -63,5 +63,5 @@ Home (connection status, usage summary, recent prompts), responsive pass, empty/
 - Temporary placeholders (planned-page bodies, the static "Not available yet" API status, the API Settings dialog): kept until their features land in Phases 3–6.
 
 ## Open items
-- Populate `models.json`; verify `generateContent` token semantics and pricing units against official docs (Phase 2).
-- Confirm which connection-test call is non-generation in the SDK, and how to disable SDK retries (Phase 2).
+- Phase 2 (done, awaiting approval): `models.json` populated and verified; connection test is `models.get` (non-generation); SDK retries and continuation disabled and test-pinned.
+- Phase 3 smoke test must confirm: account-level model availability, whether an absent `cachedContentTokenCount`/`thoughtsTokenCount` means zero (cost stays N/A until then), per-model thinking levels, the time zone of the 2027-01-01 price change, whether `models.get` consumes quota.

@@ -1,20 +1,39 @@
-import express from 'express';
+import { fileURLToPath } from 'node:url';
 import { APP_NAME, DEFAULT_SERVER_PORT, LOOPBACK_HOST } from '@promptforge/shared';
-import type { ApiResult, HealthInfo } from '@promptforge/shared';
+import { createApp } from './app.js';
+import { createGeminiGateway } from './gateway.js';
+import { KeyStore } from './keyStore.js';
+import { createLogger } from './logger.js';
+import { loadRegistry } from './models.js';
+import { DEFAULT_DEADLINE_MS, Orchestrator } from './orchestrator.js';
+import { UsageStore } from './usageStore.js';
 
-// Phase 1 skeleton: loopback-only bind and a local health route.
-// Host/Origin checks, size limits, the logger, error handling, server tests and all
-// Gemini routes arrive in Phase 2.
 // The port is deliberately not overridable by environment: the Vite proxy targets the
 // same shared constant, and a silent mismatch would break the client.
-const app = express();
-app.disable('x-powered-by');
+const logger = createLogger();
+const registry = loadRegistry(); // throws on an invalid models.json: fail at startup, not at first use
+const usage = await UsageStore.open({ dir: fileURLToPath(new URL('../data', import.meta.url)), logger });
+const keys = new KeyStore();
+const gateway = createGeminiGateway({ apiVersion: registry.apiVersion, deadlineMs: DEFAULT_DEADLINE_MS });
+const orchestrator = new Orchestrator({ registry, keys, usage, gateway, deadlineMs: DEFAULT_DEADLINE_MS });
+const app = createApp({ registry, keys, usage, orchestrator, logger });
 
-app.get('/api/health', (_req, res) => {
-  const body: ApiResult<HealthInfo> = { ok: true, data: { name: APP_NAME, status: 'ok' } };
-  res.json(body);
+const server = app.listen(DEFAULT_SERVER_PORT, LOOPBACK_HOST, () => {
+  logger.event(`${APP_NAME} API listening on http://${LOOPBACK_HOST}:${DEFAULT_SERVER_PORT} (usage: ${usage.state})`);
+});
+server.on('error', (e: NodeJS.ErrnoException) => {
+  logger.event(e.code === 'EADDRINUSE' ? `port ${DEFAULT_SERVER_PORT} is already in use` : `failed to start (${e.code ?? 'error'})`);
+  process.exit(1);
 });
 
-app.listen(DEFAULT_SERVER_PORT, LOOPBACK_HOST, () => {
-  console.log(`[server] ${APP_NAME} API listening on http://${LOOPBACK_HOST}:${DEFAULT_SERVER_PORT}`);
-});
+let stopping = false;
+const shutdown = (): void => {
+  if (stopping) return;
+  stopping = true;
+  logger.event('shutting down');
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3_000).unref(); // do not wait on a hung provider call
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+process.on('unhandledRejection', () => logger.event('unhandled rejection'));

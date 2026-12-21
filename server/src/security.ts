@@ -1,0 +1,82 @@
+import type { NextFunction, Request, Response } from 'express';
+import { LIMITS, DEFAULT_CLIENT_PORT, DEFAULT_SERVER_PORT, LOOPBACK_HOST } from '@promptforge/shared';
+import type { ErrorCode } from '@promptforge/shared';
+import { fail, HTTP_STATUS } from './errors.js';
+import type { Logger } from './logger.js';
+import { isMutating, matchRoute } from './routes.js';
+
+const LOOPBACK_NAMES = new Set([LOOPBACK_HOST, 'localhost']);
+
+export function isLoopbackAddress(addr: string | undefined): boolean {
+  if (!addr) return false;
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+// Host header: hostname must be a loopback name (DNS-rebinding defence). The port is not
+// part of the check because the Vite proxy and direct access use different ports.
+export function isAllowedHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const m = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/i.exec(host);
+  return !!m && LOOPBACK_NAMES.has((m[1] ?? '').toLowerCase());
+}
+
+export function defaultAllowedOrigins(): string[] {
+  return [DEFAULT_CLIENT_PORT, DEFAULT_SERVER_PORT].flatMap((p) => [
+    `http://${LOOPBACK_HOST}:${p}`,
+    `http://localhost:${p}`,
+  ]);
+}
+
+export function sendError(res: Response, code: ErrorCode, message: string): void {
+  res.locals['errorCode'] = code;
+  res.status(HTTP_STATUS[code]).json(fail(code, message));
+}
+
+export interface SecurityOptions {
+  allowedOrigins: string[];
+  logger: Logger;
+}
+
+// Runs on EVERY request, reads included. Order: request log, loopback peer, Host, route table,
+// Origin, then mutating-request requirements (custom header, JSON content type).
+export function securityMiddleware(opts: SecurityOptions) {
+  const origins = new Set(opts.allowedOrigins);
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const started = performance.now();
+    const match = matchRoute(req.method, req.path);
+    const routeId = match.kind === 'route' ? match.route.id : 'unmatched';
+    res.on('finish', () => {
+      const code = res.locals['errorCode'] as ErrorCode | undefined;
+      opts.logger.request({
+        method: req.method,
+        route: routeId,
+        status: res.statusCode,
+        durationMs: performance.now() - started,
+        ...(code ? { code } : {}),
+      });
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    if (!isLoopbackAddress(req.socket.remoteAddress)) return sendError(res, 'FORBIDDEN', 'Loopback access only.');
+    if (!isAllowedHost(req.headers.host)) return sendError(res, 'FORBIDDEN', 'Host not allowed.');
+    const declared = Number(req.headers['content-length'] ?? 0);
+    if (Number.isFinite(declared) && declared > LIMITS.requestBodyBytes) return sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
+    if (match.kind === 'none') return sendError(res, 'NOT_FOUND', 'Not found.');
+    if (match.kind === 'wrong-method') {
+      res.setHeader('Allow', match.allow.join(', '));
+      return sendError(res, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
+    }
+    const origin = req.headers.origin;
+    if (origin !== undefined && !origins.has(origin)) return sendError(res, 'FORBIDDEN', 'Origin not allowed.');
+
+    if (isMutating(req.method)) {
+      if (req.headers['x-promptforge'] !== '1') return sendError(res, 'FORBIDDEN', 'Missing X-PromptForge header.');
+      if (req.method !== 'DELETE' && !/^application\/json(\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+        return sendError(res, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type must be application/json.');
+      }
+    }
+    res.locals['route'] = match.route;
+    next();
+  };
+}
