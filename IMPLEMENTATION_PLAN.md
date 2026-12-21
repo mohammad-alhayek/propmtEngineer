@@ -10,7 +10,8 @@ Requirements: [PRD.md](PRD.md). Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Phase | Status |
 |---|---|
 | 0 Documentation | completed |
-| 1–7 | not started |
+| 1 Scaffold and shell | completed and approved |
+| 2–7 | not started |
 
 ## Phase 0 — Documentation
 Deliver PRD, ARCHITECTURE, IMPLEMENTATION_PLAN, CLAUDE.md; rename branch to `main`.
@@ -55,6 +56,11 @@ Quick (default) and Benchmark (1/3/5), locked shared config, alternating A/B ord
 ## Phase 7 — Home, polish, hardening
 Home (connection status, usage summary, recent prompts), responsive pass, empty/error states, accessibility check, README, docs sync.
 **Accept:** tests, lint, typecheck, and production build all pass; guard tests pass; layouts work phone→desktop; security checklist signed off (loopback, Host/Origin, logging, key handling); documentation consistent with behavior.
+
+## Deferred review findings (from the Phase 1 review)
+- Server tests (including `/api/health`), security middleware, and server error handling (e.g. a failed `listen`): Phase 2, within the criteria above.
+- Separate test-specific TypeScript config (vitest globals currently share the app tsconfig): Phase 7.
+- Temporary placeholders (planned-page bodies, the static "Not available yet" API status, the API Settings dialog): kept until their features land in Phases 3–6.
 
 ## Open items
 - Populate `models.json`; verify `generateContent` token semantics and pricing units against official docs (Phase 2).

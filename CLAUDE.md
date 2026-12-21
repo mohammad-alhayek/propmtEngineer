@@ -17,4 +17,8 @@ Local prompt-engineering studio (React/TS/Vite/Tailwind + Express + Gemini). Rea
 - Run relevant tests, lint, typecheck, and build when available before reporting completion. Report failures honestly.
 
 ## Commands
-Defined in Phase 1 (`npm run dev`, `test`, `lint`, `typecheck`). Update this section then.
+Run from the repo root:
+- `npm run dev` — server (127.0.0.1:3001) and client (127.0.0.1:5173)
+- `npm test` · `npm run lint` · `npm run typecheck`
+- `npm run build` — typecheck all workspaces, then production build of the client
+- In PowerShell on Windows, call `npm.cmd` instead of `npm`.

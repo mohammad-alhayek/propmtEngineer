@@ -1,0 +1,42 @@
+import type { IconName } from '../ui/Icon';
+
+export interface NavItem {
+  to: string;
+  label: string;
+  icon: IconName;
+  summary: string;
+  /** Implementation phase in which the page becomes functional. Absent for Home. */
+  phase?: number;
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { to: '/', label: 'Home', icon: 'home', summary: 'Overview and navigation' },
+  {
+    to: '/builder',
+    label: 'Prompt Builder',
+    icon: 'builder',
+    summary: 'Assemble structured prompts with a live preview.',
+    phase: 5,
+  },
+  {
+    to: '/playground',
+    label: 'Playground',
+    icon: 'playground',
+    summary: 'Run a prompt and inspect the response and metrics.',
+    phase: 3,
+  },
+  {
+    to: '/comparison',
+    label: 'Comparison',
+    icon: 'comparison',
+    summary: 'Compare two prompts side by side under identical settings.',
+    phase: 6,
+  },
+  {
+    to: '/library',
+    label: 'Library',
+    icon: 'library',
+    summary: 'Save, organize, search, and reuse your prompts.',
+    phase: 4,
+  },
+];
