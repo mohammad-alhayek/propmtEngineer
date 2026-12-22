@@ -6,6 +6,7 @@ import { KeyStore } from './keyStore.js';
 import { createLogger } from './logger.js';
 import { loadRegistry } from './models.js';
 import { DEFAULT_DEADLINE_MS, Orchestrator } from './orchestrator.js';
+import { ProjectStore } from './projects/store.js';
 import { UsageStore } from './usageStore.js';
 
 // The port is deliberately not overridable by environment: the Vite proxy targets the
@@ -13,10 +14,11 @@ import { UsageStore } from './usageStore.js';
 const logger = createLogger();
 const registry = loadRegistry(); // throws on an invalid models.json: fail at startup, not at first use
 const usage = await UsageStore.open({ dir: fileURLToPath(new URL('../data', import.meta.url)), logger });
+const projects = await ProjectStore.open({ dir: fileURLToPath(new URL('../data/projects', import.meta.url)) });
 const keys = new KeyStore();
 const gateway = createGeminiGateway({ apiVersion: registry.apiVersion, deadlineMs: DEFAULT_DEADLINE_MS });
-const orchestrator = new Orchestrator({ registry, keys, usage, gateway, deadlineMs: DEFAULT_DEADLINE_MS });
-const app = createApp({ registry, keys, usage, orchestrator, logger });
+const orchestrator = new Orchestrator({ registry, keys, usage, gateway, projects, deadlineMs: DEFAULT_DEADLINE_MS });
+const app = createApp({ registry, keys, usage, orchestrator, projects, logger });
 
 const server = app.listen(DEFAULT_SERVER_PORT, LOOPBACK_HOST, () => {
   logger.event(`${APP_NAME} API listening on http://${LOOPBACK_HOST}:${DEFAULT_SERVER_PORT} (usage: ${usage.state})`);

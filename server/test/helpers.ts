@@ -7,6 +7,7 @@ import { KeyStore } from '../src/keyStore.js';
 import { createLogger } from '../src/logger.js';
 import { loadRegistry } from '../src/models.js';
 import { Orchestrator } from '../src/orchestrator.js';
+import { ProjectStore } from '../src/projects/store.js';
 import { UsageStore } from '../src/usageStore.js';
 
 export const SECRET_KEY = 'AIzaSENTINEL-SECRET-KEY-123456';
@@ -51,18 +52,24 @@ export async function makeHarness(opts: { deadlineMs?: number; now?: () => Date;
   const registry = loadRegistry();
   const keys = new KeyStore();
   const usage = await UsageStore.open({ dir, logger, ...(opts.now ? { now: opts.now } : {}) });
+  const projectsDir = await mkdtemp(join(tmpdir(), 'pf-projects-'));
+  const projects = await ProjectStore.open({ dir: projectsDir });
   const gateway = new MockGateway();
   const orchestrator = new Orchestrator({
-    registry, keys, usage, gateway,
+    registry, keys, usage, gateway, projects,
     deadlineMs: opts.deadlineMs ?? 5_000,
     ...(opts.maxOrphans !== undefined ? { maxOrphans: opts.maxOrphans } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
-  const app = createApp({ registry, keys, usage, orchestrator, logger });
+  const app = createApp({ registry, keys, usage, orchestrator, projects, logger });
   return {
-    dir, lines, logger, registry, keys, usage, gateway, orchestrator, app,
+    dir, lines, logger, registry, keys, usage, gateway, orchestrator, projects, app,
     reopen: () => UsageStore.open({ dir, logger, ...(opts.now ? { now: opts.now } : {}) }),
-    cleanup: () => rm(dir, { recursive: true, force: true }),
+    projectsDir,
+    cleanup: async () => {
+      await rm(dir, { recursive: true, force: true });
+      await rm(projectsDir, { recursive: true, force: true });
+    },
   };
 }
 export type Harness = Awaited<ReturnType<typeof makeHarness>>;

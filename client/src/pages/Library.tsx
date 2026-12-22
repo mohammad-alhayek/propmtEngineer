@@ -10,7 +10,7 @@ export default function Library() {
       features={[
         'Create, edit, delete, categorize, tag, and favorite prompts',
         'Search, filter, and copy',
-        'Reuse in Builder or Playground',
+        'Reuse in Projects or the Playground',
         'View saved results without any new API call',
       ]}
     />

@@ -22,6 +22,26 @@ export const LIMITS = {
   analyzePromptChars: 20_000,
 } as const;
 
+// ---- Project limits (Phase 5). The server rejects excess input; nothing is truncated or silently evicted. ----
+export const PROJECT_LIMITS = {
+  projects: 50,
+  nameChars: 100,
+  knowledgeFiles: 30,
+  knowledgeFileChars: 100_000,
+  instructionsChars: 20_000,
+  memoryChars: 30_000,
+  reportChars: 30_000,
+  taskChars: 10_000,
+  noteChars: 200,
+  memoryVersions: 50,
+  historyEntries: 100,
+  generatedPromptChars: 40_000,
+  projectBytes: 5 * 1024 * 1024,
+  contextBudgetMin: 4_000,
+  contextBudgetMax: 100_000,
+  contextBudgetDefault: 24_000,
+} as const;
+
 export type ErrorCode =
   | 'BUDGET_EXCEEDED'
   | 'BUSY'
@@ -33,6 +53,13 @@ export type ErrorCode =
   | 'USAGE_UNRELIABLE'
   | 'IDEMPOTENCY_CONFLICT'
   | 'ANALYSIS_INVALID'
+  | 'GENERATION_INVALID'
+  | 'CONTEXT_TOO_LARGE'
+  | 'CONFLICT'
+  | 'LIMIT_EXCEEDED'
+  | 'SECRET_DETECTED'
+  | 'PROJECT_DATA_CORRUPT'
+  | 'PROJECT_INCOMPLETE'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'METHOD_NOT_ALLOWED'
@@ -165,7 +192,7 @@ export interface UsageCounters {
   unresolved: number;
 }
 
-export type UsageOperation = 'generate' | 'analyze' | 'compare' | 'enhance' | 'evaluate' | 'keyTest';
+export type UsageOperation = 'generate' | 'analyze' | 'projectGenerate' | 'memorySummarize' | 'compare' | 'enhance' | 'evaluate' | 'keyTest';
 
 export interface UsageDay {
   date: string;
@@ -283,6 +310,143 @@ export interface AnalysisResult {
   finishReason: string | null;
   blockReason: string | null;
   // Usage, latency and cost of the analysis request itself (not of running the analyzed prompt).
+  metrics: Metrics;
+  replayed: boolean;
+}
+
+// ---- Projects (Phase 5) ----
+export interface Project {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+  contextBudgetTokens: number;
+  instructionsSet: boolean;
+  knowledgeCount: number;
+  memoryVersion: number; // 0 = no memory yet
+  historyCount: number;
+}
+
+export interface KnowledgeMeta {
+  id: string;
+  name: string; // display only; never a path
+  chars: number;
+  alwaysInclude: boolean;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface KnowledgeFile extends KnowledgeMeta {
+  content: string;
+}
+
+export interface ProjectInstructions {
+  content: string;
+  revision: number; // 0 = not set yet
+  updatedAt: string | null;
+}
+
+export type MemorySource = 'manual' | 'report' | 'restore';
+export interface MemoryVersion {
+  version: number;
+  content: string;
+  createdAt: string;
+  source: MemorySource;
+  note?: string;
+  restoredFrom?: number;
+}
+export type MemoryVersionMeta = Omit<MemoryVersion, 'content'> & { chars: number };
+
+export interface MemoryState {
+  version: number; // 0 = none
+  current: MemoryVersion | null;
+}
+
+export interface ContextItem {
+  kind: 'system' | 'instructions' | 'memory' | 'knowledge' | 'task';
+  ref?: string; // knowledge id
+  name?: string;
+  chars: number;
+  estTokens: number; // ≈ approx., includes a safety margin
+  mandatory: boolean;
+  status: 'included' | 'excluded';
+  reason?: 'over-budget' | 'not-selected';
+}
+export interface ContextPlan {
+  items: ContextItem[];
+  estTokensTotal: number; // included items only, ≈ approx.
+  budgetTokens: number;
+  fits: boolean; // false when the mandatory items alone exceed the budget
+  needsApproval: boolean; // an optional file wanted by the user was excluded for budget
+  snapshot: string; // binds an approval to this exact content
+}
+export interface ContextPreviewRequest {
+  task: string;
+  knowledgeIds: string[];
+}
+export interface ContextPreview {
+  plan: ContextPlan;
+  text: string; // exactly what the user content will contain (boundary markers shown as placeholders)
+}
+
+export interface GenerateProjectRequest {
+  requestId: string;
+  model: string;
+  task: string;
+  knowledgeIds: string[];
+  acceptedSnapshot?: string;
+}
+export interface GeneratedPrompt {
+  prompt: string;
+  notes: string[];
+}
+export interface HistoryEntry {
+  id: string;
+  createdAt: string;
+  model: string;
+  task: string;
+  prompt: string;
+  notes: string[];
+  context: { memoryVersion: number; knowledge: { id: string; name: string }[]; estTokens: number };
+}
+export type HistoryMeta = Omit<HistoryEntry, 'prompt' | 'notes'> & { promptChars: number };
+
+export interface ProjectGenerateResult {
+  requestId: string;
+  projectId: string;
+  outcome: 'generated' | 'blocked';
+  model: string;
+  generated: GeneratedPrompt | null;
+  historyEntryId: string | null;
+  historySaved: boolean;
+  historyNote: string | null;
+  plan: ContextPlan;
+  finishReason: string | null;
+  blockReason: string | null;
+  metrics: Metrics;
+  replayed: boolean;
+}
+
+export interface SummarizeMemoryRequest {
+  requestId: string;
+  model: string;
+  report: string;
+  baseVersion: number;
+}
+export interface MemoryProposal {
+  baseVersion: number;
+  proposedContent: string;
+  summary: string[];
+}
+export interface SummarizeMemoryResult {
+  requestId: string;
+  projectId: string;
+  outcome: 'proposed' | 'blocked';
+  model: string;
+  proposal: MemoryProposal | null;
+  finishReason: string | null;
+  blockReason: string | null;
   metrics: Metrics;
   replayed: boolean;
 }

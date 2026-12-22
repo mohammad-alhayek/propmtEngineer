@@ -8,6 +8,22 @@ import type {
   KeyStatus,
   KeyTestResult,
   ModelsInfo,
+  ContextPreview,
+  ContextPreviewRequest,
+  GenerateProjectRequest,
+  HistoryEntry,
+  HistoryMeta,
+  KnowledgeFile,
+  KnowledgeMeta,
+  MemorySource,
+  MemoryState,
+  MemoryVersion,
+  MemoryVersionMeta,
+  Project,
+  ProjectGenerateResult,
+  ProjectInstructions,
+  SummarizeMemoryRequest,
+  SummarizeMemoryResult,
   UsageSettings,
   UsageSummary,
 } from '@promptforge/shared';
@@ -17,6 +33,11 @@ export type ClientErrorCode = ErrorCode | 'UNREACHABLE';
 export type ClientResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: { code: ClientErrorCode; message: string } };
+
+export interface ProjectListData {
+  projects: Project[];
+  corruptIds: string[];
+}
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<ClientResult<T>> {
   const mutating = method !== 'GET';
@@ -47,4 +68,29 @@ export const api = {
   testKey: (model?: string) => call<KeyTestResult>('POST', '/api/key/test', model ? { model } : {}),
   analyze: (req: AnalyzeRequest) => call<AnalysisResult>('POST', '/api/analyze', req),
   generate: (req: GenerateRequest) => call<GenerateResult>('POST', '/api/generate', req),
+
+  // Projects. Everything below is local except generatePrompt and summarizeMemory (explicit clicks only).
+  listProjects: () => call<ProjectListData>('GET', '/api/projects'),
+  createProject: (name: string) => call<Project>('POST', '/api/projects', { name }),
+  getProject: (id: string) => call<Project>('GET', `/api/projects/${id}`),
+  updateProject: (id: string, patch: { name?: string; contextBudgetTokens?: number; baseRevision: number }) => call<Project>('PATCH', `/api/projects/${id}`, patch),
+  deleteProject: (id: string) => call<{ deleted: true }>('DELETE', `/api/projects/${id}?confirm=${id}`),
+  getInstructions: (id: string) => call<ProjectInstructions>('GET', `/api/projects/${id}/instructions`),
+  putInstructions: (id: string, content: string, baseRevision: number) => call<ProjectInstructions>('PUT', `/api/projects/${id}/instructions`, { content, baseRevision }),
+  listKnowledge: (id: string) => call<KnowledgeMeta[]>('GET', `/api/projects/${id}/knowledge`),
+  getKnowledge: (id: string, fileId: string) => call<KnowledgeFile>('GET', `/api/projects/${id}/knowledge/${fileId}`),
+  addKnowledge: (id: string, f: { name: string; content: string; alwaysInclude: boolean }) => call<KnowledgeMeta>('POST', `/api/projects/${id}/knowledge`, f),
+  updateKnowledge: (id: string, fileId: string, patch: { name?: string; content?: string; alwaysInclude?: boolean; baseRevision: number }) => call<KnowledgeMeta>('PUT', `/api/projects/${id}/knowledge/${fileId}`, patch),
+  deleteKnowledge: (id: string, fileId: string) => call<{ deleted: true }>('DELETE', `/api/projects/${id}/knowledge/${fileId}`),
+  previewContext: (id: string, req: ContextPreviewRequest) => call<ContextPreview>('POST', `/api/projects/${id}/context/preview`, req),
+  generatePrompt: (id: string, req: GenerateProjectRequest) => call<ProjectGenerateResult>('POST', `/api/projects/${id}/generate-prompt`, req),
+  listHistory: (id: string) => call<HistoryMeta[]>('GET', `/api/projects/${id}/history`),
+  getHistory: (id: string, entryId: string) => call<HistoryEntry>('GET', `/api/projects/${id}/history/${entryId}`),
+  deleteHistory: (id: string, entryId: string) => call<{ deleted: true }>('DELETE', `/api/projects/${id}/history/${entryId}`),
+  getMemory: (id: string) => call<MemoryState>('GET', `/api/projects/${id}/memory`),
+  listMemoryVersions: (id: string) => call<{ versions: MemoryVersionMeta[]; unreadable: number[] }>('GET', `/api/projects/${id}/memory/versions`),
+  getMemoryVersion: (id: string, n: number) => call<MemoryVersion>('GET', `/api/projects/${id}/memory/versions/${n}`),
+  summarizeMemory: (id: string, req: SummarizeMemoryRequest) => call<SummarizeMemoryResult>('POST', `/api/projects/${id}/memory/summarize`, req),
+  applyMemory: (id: string, b: { baseVersion: number; content: string; source: MemorySource; note?: string }) => call<MemoryVersion>('POST', `/api/projects/${id}/memory/apply`, b),
+  restoreMemory: (id: string, version: number, baseVersion: number) => call<MemoryVersion>('POST', `/api/projects/${id}/memory/restore`, { version, baseVersion }),
 };

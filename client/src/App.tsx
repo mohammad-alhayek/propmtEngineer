@@ -6,7 +6,8 @@ import Comparison from './pages/Comparison';
 import Home from './pages/Home';
 import Library from './pages/Library';
 import Playground from './pages/Playground';
-import PromptBuilder from './pages/PromptBuilder';
+import ProjectDetail from './pages/ProjectDetail';
+import Projects from './pages/Projects';
 
 export function AppRoutes() {
   return (
@@ -15,7 +16,8 @@ export function AppRoutes() {
         <Route element={<AppShell />}>
           <Route index element={<Home />} />
           <Route path="analyzer" element={<Analyzer />} />
-          <Route path="builder" element={<PromptBuilder />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/:projectId" element={<ProjectDetail />} />
           <Route path="playground" element={<Playground />} />
           <Route path="comparison" element={<Comparison />} />
           <Route path="library" element={<Library />} />

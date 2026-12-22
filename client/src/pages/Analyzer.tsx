@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { ANALYSIS_CRITERIA, ANALYSIS_RUBRIC, LIMITS, estimateTokens, scoreBand } from '@promptforge/shared';
 import type { AnalysisResult } from '@promptforge/shared';
 import type { ClientErrorCode } from '../api/client';
@@ -56,7 +56,9 @@ export default function Analyzer() {
   const api = useApi();
   const navigate = useNavigate();
   const { models, usage } = api;
-  const [prompt, setPrompt] = useState('');
+  // A generated project prompt can be handed over via router state. It is only placed in the field; nothing runs.
+  const handoff = (useLocation().state as { prompt?: unknown } | null)?.prompt;
+  const [prompt, setPrompt] = useState(typeof handoff === 'string' ? handoff : '');
   const [modelId, setModelId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);

@@ -17,7 +17,8 @@ const PRINCIPLES = [
     'Frugal by default',
     'Output limits and a daily request budget keep usage small. The budget counts requests; it is not a spending limit.',
   ],
-  ['Local first', 'Prompt assembly, search, and previews run in your browser.'],
+  ['Local first', 'Context previews, token estimates and project files stay on this machine. Project data is plain local files; nothing is deleted or evicted without you.'],
+  ['You approve memory', 'Generated prompts and reports never change project memory by themselves. Every change is a version you can restore.'],
   ['Bring your own key', 'Your Gemini key is kept in backend memory and never saved to disk.'],
   ['Single user, local only', 'No accounts, no database, no cloud deployment.'],
 ] as const;
@@ -28,13 +29,13 @@ export default function Home() {
       <section className="mb-10">
         <p className="mb-3 text-sm font-medium text-accent-soft">Prompt engineering studio</p>
         <h1 className="max-w-2xl text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-          Analyze and optimize prompts with{' '}
+          Build context-aware prompts with{' '}
           <span className="bg-gradient-to-r from-violet-300 to-accent bg-clip-text text-transparent">
             {APP_NAME}
           </span>
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-zinc-300">
-          Paste a raw prompt and Gemini evaluates it without running it: a quality score against a fixed rubric, what is weak or missing, and an optimized version that keeps your intent. Each analysis reports measured latency, provider-reported token counts, and estimated cost, under a daily request budget (a count of requests, not a spending limit).
+          Keep each project's mandatory instructions, Markdown knowledge and approved memory in one place, describe your task, and Gemini writes a prompt that uses them. Memory changes only when you approve them. The Analyzer still scores and optimizes any raw prompt without running it. Each request reports measured latency, provider-reported token counts, and estimated cost, under a daily request budget (a count of requests, not a spending limit).
         </p>
         <div
           role="note"
@@ -42,12 +43,15 @@ export default function Home() {
         >
           <Badge tone="accent">Early build</Badge>
           <span>
-            The Analyzer, the Playground and API Settings work. The Builder, Comparison and Library are not built yet.
-            Gemini is contacted only when you press Run or Test connection.
+            Projects, the Analyzer, the Playground and API Settings work. Comparison and Library are not built yet.
+            Gemini is contacted only when you press a button that says so (Generate, Summarize, Analyze, Run or Test connection).
           </span>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
-          <ButtonLink to="/analyzer">Analyze a prompt</ButtonLink>
+          <ButtonLink to="/projects">Open projects</ButtonLink>
+          <ButtonLink to="/analyzer" variant="secondary">
+            Analyze a prompt
+          </ButtonLink>
           <ButtonLink to="/playground" variant="secondary">
             Go to Playground
           </ButtonLink>

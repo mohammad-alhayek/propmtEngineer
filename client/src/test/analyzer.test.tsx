@@ -16,7 +16,7 @@ describe('navigation and entry point', () => {
   it('Analyzer is the first feature in the sidebar and the Home call to action', async () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Analyzer', 'Prompt Builder', 'Playground', 'Comparison', 'Library']);
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Analyzer', 'Projects', 'Playground', 'Comparison', 'Library']);
     expect(screen.getByRole('link', { name: 'Analyze a prompt' })).toHaveAttribute('href', '/analyzer');
   });
   it('makes no provider request on load', async () => {

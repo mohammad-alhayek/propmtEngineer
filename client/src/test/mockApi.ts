@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { handleProjects, makeProjectsMock } from './mockProjects';
 import { ANALYSIS_CRITERIA, computeOverallScore } from '@promptforge/shared';
 import type { AnalysisResult, AnalyzeRequest, ApiResult, GenerateRequest, GenerateResult, ModelsInfo, UsageSummary } from '@promptforge/shared';
 
@@ -58,7 +59,9 @@ export const okAnalysis = (over: Partial<AnalysisResult> = {}): AnalysisResult =
   };
 };
 
+const EXTERNAL_RE = /^POST \/api\/projects\/[^/]+\/(generate-prompt|memory\/summarize)$/;
 const EXTERNAL = new Set(['POST /api/generate', 'POST /api/key/test', 'POST /api/analyze']);
+const isExternal = (c: { method: string; path: string }) => EXTERNAL.has(`${c.method} ${c.path}`) || EXTERNAL_RE.test(`${c.method} ${c.path}`);
 
 // In-memory stand-in for the local backend. Gemini is never contacted: this replaces fetch.
 export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {}) {
@@ -70,7 +73,8 @@ export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {
     testKey: (): Promise<ApiResult<{ reachable: true; model: string }>> => Promise.resolve({ ok: true, data: { reachable: true, model: 'gemini-3.8-flash' } }),
     analyze: (...args: [AnalyzeRequest]): Promise<ApiResult<AnalysisResult>> => (void args, Promise.resolve({ ok: true, data: okAnalysis() })),
     unreachable: false,
-    externalCalls: () => s.calls.filter((c) => EXTERNAL.has(`${c.method} ${c.path}`)),
+    pj: makeProjectsMock(),
+    externalCalls: () => s.calls.filter(isExternal),
   };
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -90,7 +94,14 @@ export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {
       case 'POST /api/generate': { const r = await s.generate(body as GenerateRequest); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
       case 'PUT /api/usage/settings': s.usage = { ...s.usage, settings: { ...s.usage.settings, ...body } }; return ok(s.usage);
       case 'POST /api/usage/reset': s.usage = makeUsage(); return ok(s.usage);
-      default: return reply({ ok: false, error: { code: 'NOT_FOUND', message: 'Not found.' } });
+      default: {
+        const p = handleProjects(s.pj, method, path, body as Record<string, unknown> | undefined);
+        if (p) {
+          if (isExternal({ method, path }) && (p.ok || (p.error && p.error.code !== 'INVALID_INPUT'))) s.usage.remaining.generation--;
+          return reply(p);
+        }
+        return reply({ ok: false, error: { code: 'NOT_FOUND', message: 'Not found.' } });
+      }
     }
   });
   active = s;

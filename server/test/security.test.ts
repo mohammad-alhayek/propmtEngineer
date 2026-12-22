@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '@promptforge/shared';
 import { isAllowedHost, isLoopbackAddress, securityMiddleware, defaultAllowedOrigins } from '../src/security.js';
 import { silentLogger } from '../src/logger.js';
-import { ROUTES } from '../src/routes.js';
+import { ROUTES, LARGE_BODY_BYTES } from '../src/routes.js';
 import { H, makeHarness, genBody, SECRET_KEY } from './helpers.js';
 import type { Harness } from './helpers.js';
 
@@ -73,8 +73,9 @@ describe('method, route and header rules', () => {
 
 describe('body size limit applies to all routes', () => {
   const big = 'x'.repeat(LIMITS.requestBodyBytes + 10);
-  it.each(ROUTES.map((r) => [r.method, r.path] as const))('%s %s rejects an oversize body', async (method, path) => {
-    const res = await request(h.app)[method.toLowerCase() as 'get'](path).set(H).send(JSON.stringify({ big }));
+  const huge = 'x'.repeat(LARGE_BODY_BYTES + 10);
+  it.each(ROUTES.map((r) => [r.method, r.path, r.large === true] as const))('%s %s rejects an oversize body', async (method, path, large) => {
+    const res = await request(h.app)[method.toLowerCase() as 'get'](path).set(H).send(JSON.stringify({ big: large ? huge : big }));
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });

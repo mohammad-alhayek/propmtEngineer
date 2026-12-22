@@ -56,3 +56,33 @@ export function saveResultAsPrompt(title: string, run: RunResult): SaveResult {
   }
   return { ok: true, item };
 }
+
+// Explicit "Save to Library" for a prompt generated in a project. The Library (this store) and a
+// project's history are separate: saving here copies the text and never links back to the project.
+export function saveGeneratedPrompt(title: string, userPrompt: string): SaveResult {
+  const trimmed = title.trim();
+  if (!trimmed) return { ok: false, message: 'Enter a title.' };
+  const store = read();
+  if (!store) return { ok: false, message: 'Saved prompts in this browser could not be read, so nothing was changed.' };
+  const now = new Date().toISOString();
+  const item: SavedPrompt = {
+    id: crypto.randomUUID(),
+    title: trimmed.slice(0, 120),
+    prompt: { userPrompt },
+    category: 'Project prompts',
+    tags: [],
+    favorite: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = JSON.stringify({ version: VERSION, items: [item, ...store.items] });
+  if (next.length * 2 > MAX_STORAGE_BYTES) {
+    return { ok: false, message: 'Browser storage is full (about 3 MB). Nothing was saved; delete saved prompts to free space.' };
+  }
+  try {
+    localStorage.setItem(KEY, next);
+  } catch {
+    return { ok: false, message: 'The browser refused to store this. Nothing was saved.' };
+  }
+  return { ok: true, item };
+}

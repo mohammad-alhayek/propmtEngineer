@@ -134,7 +134,7 @@ describe('corrupt file → blocked until explicit reset', () => {
     const { Orchestrator } = await import('../src/orchestrator.js');
     const { createApp } = await import('../src/app.js');
     const orchestrator = new Orchestrator({ registry: h.registry, keys: h.keys, usage: store, gateway: h.gateway, deadlineMs: 1000 });
-    const app = createApp({ registry: h.registry, keys: h.keys, usage: store, orchestrator, logger: h.logger });
+    const app = createApp({ registry: h.registry, keys: h.keys, usage: store, orchestrator, projects: h.projects, logger: h.logger });
     h.keys.set(SECRET_KEY);
     expect((await request(app).get('/api/usage')).body.data.state).toBe('blocked');
     const gen = await request(app).post('/api/generate').set(H).send(genBody());

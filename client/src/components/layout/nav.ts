@@ -22,11 +22,12 @@ export const NAV_ITEMS: NavItem[] = [
     available: true,
   },
   {
-    to: '/builder',
-    label: 'Prompt Builder',
+    to: '/projects',
+    label: 'Projects',
     icon: 'builder',
-    summary: 'Assemble structured prompts with a live preview.',
+    summary: 'Project-aware prompt builder: instructions, knowledge and memory become context-aware prompts.',
     phase: 5,
+    available: true,
   },
   {
     to: '/playground',

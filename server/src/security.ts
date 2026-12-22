@@ -3,7 +3,7 @@ import { LIMITS, DEFAULT_CLIENT_PORT, DEFAULT_SERVER_PORT, LOOPBACK_HOST } from 
 import type { ErrorCode } from '@promptforge/shared';
 import { fail, HTTP_STATUS } from './errors.js';
 import type { Logger } from './logger.js';
-import { isMutating, matchRoute } from './routes.js';
+import { LARGE_BODY_BYTES, isMutating, matchRoute } from './routes.js';
 
 const LOOPBACK_NAMES = new Set([LOOPBACK_HOST, 'localhost']);
 
@@ -61,7 +61,8 @@ export function securityMiddleware(opts: SecurityOptions) {
     if (!isLoopbackAddress(req.socket.remoteAddress)) return sendError(res, 'FORBIDDEN', 'Loopback access only.');
     if (!isAllowedHost(req.headers.host)) return sendError(res, 'FORBIDDEN', 'Host not allowed.');
     const declared = Number(req.headers['content-length'] ?? 0);
-    if (Number.isFinite(declared) && declared > LIMITS.requestBodyBytes) return sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
+    const maxBody = match.kind === 'route' && match.route.large ? LARGE_BODY_BYTES : LIMITS.requestBodyBytes;
+    if (Number.isFinite(declared) && declared > maxBody) return sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
     if (match.kind === 'none') return sendError(res, 'NOT_FOUND', 'Not found.');
     if (match.kind === 'wrong-method') {
       res.setHeader('Allow', match.allow.join(', '));

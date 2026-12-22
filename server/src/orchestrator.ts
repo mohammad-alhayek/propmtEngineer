@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { computeOverallScore } from '@promptforge/shared';
-import type { AnalysisResult, AnalyzeRequest, ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, ModelInfo, UsageSummary } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, MemoryProposal, ModelInfo, ProjectGenerateResult, SummarizeMemoryResult, UsageOperation, UsageSummary } from '@promptforge/shared';
 import { ANALYSIS_MAX_OUTPUT_TOKENS, ANALYSIS_TEMPERATURE, ANALYZER_SYSTEM_INSTRUCTION, AnalysisFormatError, buildAnalysisUserTurn, parseAnalysis } from './analysis.js';
 import { buildMetrics } from './cost.js';
 import { AppError } from './errors.js';
@@ -11,6 +11,11 @@ import type { Gateway, RawGeneration } from './gateway.js';
 import type { KeyStore } from './keyStore.js';
 import type { Registry } from './models.js';
 import type { SettleStatus, UsageStore } from './usageStore.js';
+import { GENERATION_MAX_OUTPUT_TOKENS, GENERATION_TEMPERATURE, MEMORY_SYSTEM_INSTRUCTION, PROJECT_SYSTEM_INSTRUCTION, parseGeneratedPrompt, parseMemoryProposal } from './projects/generation.js';
+import { MEMORY_INTRO, assemble, buildContext } from './projects/context.js';
+import type { Section } from './projects/context.js';
+import type { ProjectStore } from './projects/store.js';
+import { validateGenerateProject, validateSummarize } from './projects/validate.js';
 import { ValidationError, validateAnalyzeRequest, validateGenerateRequest, validateKeyTest } from './validate.js';
 
 export const MAX_ORPHANS = 2;
@@ -22,12 +27,13 @@ export interface OrchestratorDeps {
   usage: UsageStore;
   gateway: Gateway;
   idempotency?: IdempotencyCache<AnyResult>;
+  projects?: ProjectStore;
   deadlineMs?: number;
   maxOrphans?: number;
   now?: () => Date;
 }
 
-type AnyResult = GenerateResult | AnalysisResult;
+type AnyResult = GenerateResult | AnalysisResult | ProjectGenerateResult | SummarizeMemoryResult;
 type Raced<T> = { kind: 'ok'; value: T } | { kind: 'error'; error: unknown } | { kind: 'timeout' };
 
 // Finish reasons that mean the output was withheld rather than cut short.
@@ -127,7 +133,7 @@ export class Orchestrator {
 
   // Shared by every external generation: idempotency, one-at-a-time lock, orphan cap, persisted
   // reservation, exactly-once settlement. `execute` owns the provider call and settles its own outcome.
-  async #gated(operation: 'generate' | 'analyze', requestId: string, fp: string, execute: (reservation: string) => Promise<StoredOutcome<AnyResult>>): Promise<AnyResult> {
+  async #gated(operation: UsageOperation, requestId: string, fp: string, execute: (reservation: string) => Promise<StoredOutcome<AnyResult>>): Promise<AnyResult> {
     const scope = IdempotencyCache.scope(operation, this.d.keys.generation, requestId);
     const begin = this.idempotency.begin(scope, fp);
     if (begin.kind === 'conflict') throw new AppError('IDEMPOTENCY_CONFLICT', 'This requestId was already used with different content.');
@@ -224,6 +230,134 @@ export class Orchestrator {
       const why = raw.finishReason === 'MAX_TOKENS' ? 'The response hit the output limit and was cut off.' : e instanceof AnalysisFormatError ? 'The response did not match the required structure.' : 'The response could not be read.';
       return this.#failure('ANALYSIS_INVALID', `${why} No analysis was produced and nothing was repaired or guessed. The request was counted against your budget.`);
     }
+  }
+
+  #projects(): ProjectStore {
+    if (!this.d.projects) throw new AppError('INTERNAL', 'Project storage is not available.');
+    return this.d.projects;
+  }
+
+  // One structured provider request for the project features. Same deadline, orphan tracking and
+  // settlement rules as the analyzer. The provider call succeeded once it answers; the verdict on
+  // the content (strict parse) is separate and never repaired or retried.
+  async #callJson<T>(reservation: string, model: ModelInfo, apiKey: string, system: string, user: string, parse: (raw: string) => T): Promise<
+    | { kind: 'failed'; outcome: StoredOutcome<never> }
+    | { kind: 'blocked'; base: { finishReason: string | null; blockReason: string | null; metrics: ProjectGenerateResult['metrics'] } }
+    | { kind: 'ok'; value: T; base: { finishReason: string | null; blockReason: string | null; metrics: ProjectGenerateResult['metrics'] } }
+  > {
+    const started = performance.now();
+    const raced = await this.#race((signal) =>
+      this.d.gateway.generate({
+        apiKey,
+        model: model.id,
+        systemPrompt: system,
+        userPrompt: user,
+        temperature: model.samplingIgnored === true ? null : GENERATION_TEMPERATURE,
+        topP: null,
+        maxOutputTokens: Math.min(GENERATION_MAX_OUTPUT_TOKENS, model.outputTokenLimit),
+        thinkingLevel: null,
+        jsonOutput: true,
+        signal,
+      }),
+    );
+    const latency = performance.now() - started;
+    if (raced.kind === 'timeout') {
+      await this.d.usage.settle(reservation, 'ambiguous');
+      return { kind: 'failed', outcome: this.#failure('PROVIDER_TIMEOUT', `No answer within ${Math.round(this.#deadlineMs / 1000)} s. The request may still be processed by the provider and is counted against your budget.`) };
+    }
+    if (raced.kind === 'error') return { kind: 'failed', outcome: await this.#settleError(reservation, raced.error) };
+    const raw = raced.value;
+    const metrics = buildMetrics(model, raw.usage, latency, this.#now());
+    const base = { finishReason: raw.finishReason, blockReason: raw.blockReason, metrics };
+    if (raw.blockReason !== null || (raw.text.trim() === '' && raw.finishReason !== null && WITHHELD.has(raw.finishReason))) {
+      await this.d.usage.settle(reservation, 'blocked', metrics);
+      return { kind: 'blocked', base };
+    }
+    await this.d.usage.settle(reservation, 'success', metrics);
+    try {
+      return { kind: 'ok', value: parse(raw.text), base };
+    } catch {
+      const why = raw.finishReason === 'MAX_TOKENS' ? 'The response hit the output limit and was cut off.' : 'The response did not match the required structure or contained something that must not be stored.';
+      return { kind: 'failed', outcome: this.#failure('GENERATION_INVALID', `${why} Nothing was saved and nothing was repaired or guessed. The request was counted against your budget.`) };
+    }
+  }
+
+  // Context-aware prompt generation: local checks first (none of them reserves budget or calls the provider).
+  async projectGenerate(projectId: string, body: unknown): Promise<ProjectGenerateResult> {
+    let req: ReturnType<typeof validateGenerateProject>;
+    try {
+      req = validateGenerateProject(body, this.d.registry);
+    } catch (e) {
+      if (e instanceof ValidationError) throw new AppError('INVALID_INPUT', e.message);
+      throw e;
+    }
+    const model = this.d.registry.get(req.model) as ModelInfo;
+    const apiKey = this.d.keys.reveal();
+    if (apiKey === null) throw new AppError('NO_KEY', 'No API key is set.');
+    const projects = this.#projects();
+    const inputs = await projects.contextInputs(projectId);
+    if (inputs.instructions.revision === 0) throw new AppError('PROJECT_INCOMPLETE', 'Set the project instructions before generating prompts.');
+    const build = buildContext(inputs, req.task, req.knowledgeIds);
+    const plan = build.plan;
+    if (!plan.fits) throw new AppError('CONTEXT_TOO_LARGE', 'The mandatory context (instructions, memory and task) does not fit the context budget. Mandatory instructions are never dropped. Shorten the task, instructions or memory, or raise the project budget. No request was sent.');
+    if (plan.needsApproval && req.acceptedSnapshot === undefined) {
+      throw new AppError('CONTEXT_TOO_LARGE', 'Some selected knowledge files do not fit the context budget. Review the context preview and approve the exclusions, or raise the budget. No request was sent.');
+    }
+    if (plan.needsApproval && req.acceptedSnapshot !== plan.snapshot) {
+      throw new AppError('CONFLICT', 'The project content changed after you reviewed the context. Review the new preview and approve again. No request was sent.');
+    }
+    await projects.ensureHistoryRoom(projectId);
+    const user = assemble(build.sections);
+    return this.#gated('projectGenerate', req.requestId, fingerprint({ p: projectId, s: plan.snapshot, m: req.model }), async (reservation) => {
+      const r = await this.#callJson(reservation, model, apiKey, PROJECT_SYSTEM_INSTRUCTION, user, parseGeneratedPrompt);
+      if (r.kind === 'failed') return r.outcome;
+      const common = { requestId: req.requestId, projectId, model: req.model, plan, ...r.base, replayed: false };
+      if (r.kind === 'blocked') return { ok: true, data: { ...common, outcome: 'blocked', generated: null, historyEntryId: null, historySaved: false, historyNote: null } };
+      let historyEntryId: string | null = null;
+      let historyNote: string | null = null;
+      try {
+        const entry = await projects.addHistory(projectId, {
+          model: req.model,
+          task: req.task,
+          prompt: r.value.prompt,
+          notes: r.value.notes,
+          context: { memoryVersion: build.memoryVersion, knowledge: build.includedKnowledge, estTokens: plan.estTokensTotal },
+        });
+        historyEntryId = entry.id;
+      } catch (e) {
+        historyNote = e instanceof AppError && e.code === 'NOT_FOUND' ? 'The project was deleted while the prompt was being generated, so it was not saved to history.' : 'The prompt could not be saved to project history. Copy it now.';
+      }
+      return { ok: true, data: { ...common, outcome: 'generated', generated: r.value, historyEntryId, historySaved: historyEntryId !== null, historyNote } };
+    }) as Promise<ProjectGenerateResult>;
+  }
+
+  // Memory summarization: proposes only. Nothing is written; approval is a separate local action.
+  async summarizeMemory(projectId: string, body: unknown): Promise<SummarizeMemoryResult> {
+    let req: ReturnType<typeof validateSummarize>;
+    try {
+      req = validateSummarize(body, this.d.registry);
+    } catch (e) {
+      if (e instanceof ValidationError) throw new AppError('INVALID_INPUT', e.message);
+      throw e;
+    }
+    const model = this.d.registry.get(req.model) as ModelInfo;
+    const apiKey = this.d.keys.reveal();
+    if (apiKey === null) throw new AppError('NO_KEY', 'No API key is set.');
+    const mem = await this.#projects().getMemory(projectId);
+    if (mem.version !== req.baseVersion) throw new AppError('CONFLICT', 'The project memory changed since you loaded it. Reload it and try again. No request was sent.');
+    const sections: Section[] = [
+      { label: 'MEMORY', title: `Current project memory (confirmed by the user, version ${mem.version})`, body: mem.current?.content ?? '(empty: no memory has been confirmed yet)' },
+      { label: 'REPORT', title: 'Implementation report (unverified claims by the user)', body: req.report },
+    ];
+    const user = assemble(sections, { intro: MEMORY_INTRO });
+    const reportHash = fingerprint(req.report);
+    return this.#gated('memorySummarize', req.requestId, fingerprint({ p: projectId, b: req.baseVersion, m: req.model, r: reportHash, c: fingerprint(mem.current?.content ?? '') }), async (reservation) => {
+      const r = await this.#callJson<MemoryProposal>(reservation, model, apiKey, MEMORY_SYSTEM_INSTRUCTION, user, (raw) => parseMemoryProposal(raw, req.baseVersion));
+      if (r.kind === 'failed') return r.outcome;
+      const common = { requestId: req.requestId, projectId, model: req.model, ...r.base, replayed: false };
+      if (r.kind === 'blocked') return { ok: true, data: { ...common, outcome: 'blocked', proposal: null } };
+      return { ok: true, data: { ...common, outcome: 'proposed', proposal: r.value } };
+    }) as Promise<SummarizeMemoryResult>;
   }
 
   async #execute(req: ReturnType<typeof validateGenerateRequest>['req'], model: ReturnType<typeof validateGenerateRequest>['model'], apiKey: string, reservation: string): Promise<StoredOutcome<GenerateResult>> {

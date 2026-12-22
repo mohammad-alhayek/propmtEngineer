@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AnalysisResult, AnalyzeRequest, GenerateRequest, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, GenerateProjectRequest, GenerateRequest, ProjectGenerateResult, SummarizeMemoryRequest, SummarizeMemoryResult, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
 import { api, type ClientResult } from '../api/client';
 
 export interface ConnectionTest {
@@ -25,6 +25,8 @@ interface ApiState {
   resetUsage: () => Promise<ClientResult<unknown>>;
   analyze: (req: AnalyzeRequest) => Promise<ClientResult<AnalysisResult>>;
   generate: (req: GenerateRequest) => Promise<ClientResult<GenerateResult>>;
+  generateProjectPrompt: (projectId: string, req: GenerateProjectRequest) => Promise<ClientResult<ProjectGenerateResult>>;
+  summarizeMemory: (projectId: string, req: SummarizeMemoryRequest) => Promise<ClientResult<SummarizeMemoryResult>>;
 }
 
 const Ctx = createContext<ApiState | null>(null);
@@ -116,6 +118,16 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       },
       async generate(req) {
         const r = await api.generate(req);
+        await refreshUsage();
+        return r;
+      },
+      async generateProjectPrompt(projectId, req) {
+        const r = await api.generatePrompt(projectId, req);
+        await refreshUsage();
+        return r;
+      },
+      async summarizeMemory(projectId, req) {
+        const r = await api.summarizeMemory(projectId, req);
         await refreshUsage();
         return r;
       },

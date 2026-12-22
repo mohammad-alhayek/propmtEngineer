@@ -47,30 +47,30 @@ export function buildAnalysisUserTurn(prompt: string): string {
 }
 
 export class AnalysisFormatError extends Error {}
-const bad = (m: string): never => {
+export const bad = (m: string): never => {
   throw new AnalysisFormatError(m);
 };
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function exactKeys(o: Record<string, unknown>, keys: readonly string[], where: string): void {
+export function exactKeys(o: Record<string, unknown>, keys: readonly string[], where: string): void {
   for (const k of keys) if (!(k in o)) bad(`${where}: missing "${k}"`);
   for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`${where}: unexpected "${k}"`);
 }
 
-function text(v: unknown, where: string, max: number): string {
+export function text(v: unknown, where: string, max: number): string {
   if (typeof v !== 'string' || v.trim() === '') return bad(`${where}: must be a non-empty string`);
   if (v.length > max) return bad(`${where}: too long`);
   return v;
 }
 
-function list(v: unknown, where: string): string[] {
-  if (!Array.isArray(v) || v.length > 10) return bad(`${where}: must be an array of at most 10 items`);
+export function list(v: unknown, where: string, min = 0): string[] {
+  if (!Array.isArray(v) || v.length > 10 || v.length < min) return bad(`${where}: must be an array of at most 10 items`);
   return v.map((x, i) => text(x, `${where}[${i}]`, 600));
 }
 
 // Strict validation of the model's JSON. Nothing is repaired or filled in: any deviation rejects the
 // whole analysis. The only tolerance is one surrounding ```json fence.
-export function parseAnalysis(raw: string): AnalysisContent {
+export function parseJsonObject(raw: string): Record<string, unknown> {
   let t = raw.trim();
   const fence = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(t);
   if (fence?.[1] !== undefined) t = fence[1].trim();
@@ -81,6 +81,11 @@ export function parseAnalysis(raw: string): AnalysisContent {
     return bad('not valid JSON');
   }
   if (!isObj(data)) return bad('root must be an object');
+  return data;
+}
+
+export function parseAnalysis(raw: string): AnalysisContent {
+  const data = parseJsonObject(raw);
   exactKeys(data, ['scores', 'strengths', 'weaknesses', 'missingRequirements', 'recommendations', 'optimizedPrompt', 'intentNote'], 'analysis');
   const s = data['scores'];
   if (!isObj(s)) return bad('scores must be an object');

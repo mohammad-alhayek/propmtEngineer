@@ -21,19 +21,19 @@ describe('Home copy', () => {
     renderApp('/');
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent(/early build/i);
-    expect(note).toHaveTextContent(/Analyzer, the Playground and API Settings work/);
+    expect(note).toHaveTextContent(/Projects, the Analyzer, the Playground and API Settings work/);
     expect(note).toHaveTextContent(/not built yet/i);
   });
 
-  it('marks the Analyzer and Playground available and the other cards as planned with their phase', () => {
+  it('marks Projects, the Analyzer and the Playground available and the other cards as planned with their phase', () => {
     renderApp('/');
-    expect(screen.getAllByText(/Planned · Phase \d/)).toHaveLength(3);
-    expect(screen.getAllByText('Available')).toHaveLength(2);
+    expect(screen.getAllByText(/Planned · Phase \d/)).toHaveLength(2);
+    expect(screen.getAllByText('Available')).toHaveLength(3);
   });
 });
 
 describe('placeholders are explicit', () => {
-  it.each(['/builder', '/comparison', '/library'])(
+  it.each(['/comparison', '/library'])(
     'marks %s as not built yet',
     (path) => {
       renderApp(path);
