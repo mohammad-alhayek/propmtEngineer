@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { GenerateRequest, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, GenerateRequest, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
 import { api, type ClientResult } from '../api/client';
 
 export interface ConnectionTest {
@@ -23,6 +23,7 @@ interface ApiState {
   testConnection: (model?: string) => Promise<ClientResult<KeyTestResult>>;
   saveSettings: (s: Partial<UsageSettings>) => Promise<ClientResult<unknown>>;
   resetUsage: () => Promise<ClientResult<unknown>>;
+  analyze: (req: AnalyzeRequest) => Promise<ClientResult<AnalysisResult>>;
   generate: (req: GenerateRequest) => Promise<ClientResult<GenerateResult>>;
 }
 
@@ -106,6 +107,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       async resetUsage() {
         const r = await api.resetUsage();
         if (r.ok) setUsage(r.data);
+        return r;
+      },
+      async analyze(req) {
+        const r = await api.analyze(req);
+        await refreshUsage();
         return r;
       },
       async generate(req) {

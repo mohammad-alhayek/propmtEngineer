@@ -10,7 +10,8 @@ export type RouteId =
   | 'usage.get'
   | 'usage.settings'
   | 'usage.reset'
-  | 'generate';
+  | 'generate'
+  | 'analyze';
 
 export interface RouteDef {
   id: RouteId;
@@ -30,6 +31,7 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'usage.settings', method: 'PUT', path: '/api/usage/settings', class: 'local' },
   { id: 'usage.reset', method: 'POST', path: '/api/usage/reset', class: 'local' },
   { id: 'generate', method: 'POST', path: '/api/generate', class: 'external' },
+  { id: 'analyze', method: 'POST', path: '/api/analyze', class: 'external' },
 ];
 
 export type Match =

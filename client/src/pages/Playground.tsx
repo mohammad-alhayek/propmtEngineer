@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { LIMITS } from '@promptforge/shared';
 import type { GenerateResult, ModelConfig, PromptInput, ThinkingLevel } from '@promptforge/shared';
 import type { ClientErrorCode } from '../api/client';
@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useApi } from '../context/ApiContext';
+import { COUNTED, ERROR_TITLE } from '../lib/errors';
 import { saveResultAsPrompt } from '../storage/savedPrompts';
 
 const field =
@@ -16,21 +17,6 @@ const field =
 const label = 'mb-1 block text-sm font-medium text-zinc-200';
 const hint = 'mt-1 text-xs leading-relaxed text-zinc-400';
 
-const ERROR_TITLE: Partial<Record<ClientErrorCode, string>> = {
-  NO_KEY: 'No API key',
-  BUDGET_EXCEEDED: 'Daily budget reached',
-  BUSY: 'Busy',
-  PROVIDER_ERROR: 'Provider error',
-  PROVIDER_TIMEOUT: 'No answer in time',
-  INVALID_INPUT: 'Invalid input',
-  USAGE_FILE_CORRUPT: 'Usage tracking blocked',
-  USAGE_UNRELIABLE: 'Usage tracking unreliable',
-  IDEMPOTENCY_CONFLICT: 'Request conflict',
-  UNREACHABLE: 'Server unreachable',
-  FORBIDDEN: 'Request refused',
-};
-// Errors after which a provider call may have happened and was counted.
-const COUNTED: ClientErrorCode[] = ['PROVIDER_ERROR', 'PROVIDER_TIMEOUT'];
 
 interface Snapshot {
   input: PromptInput;
@@ -73,7 +59,9 @@ export default function Playground() {
   const { models, usage } = api;
   const [modelId, setModelId] = useState<string | null>(null);
   const [system, setSystem] = useState('');
-  const [user, setUser] = useState('');
+  // The Analyzer can hand over an optimized prompt via router state. It is only placed in the field; nothing runs.
+  const handoff = (useLocation().state as { userPrompt?: unknown } | null)?.userPrompt;
+  const [user, setUser] = useState(typeof handoff === 'string' ? handoff : '');
   const [temperature, setTemperature] = useState('1');
   const [topP, setTopP] = useState('0.95');
   const [maxTokens, setMaxTokens] = useState<string | null>(null);

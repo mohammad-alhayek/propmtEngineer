@@ -21,14 +21,14 @@ describe('Home copy', () => {
     renderApp('/');
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent(/early build/i);
-    expect(note).toHaveTextContent(/Playground and API Settings work/);
+    expect(note).toHaveTextContent(/Analyzer, the Playground and API Settings work/);
     expect(note).toHaveTextContent(/not built yet/i);
   });
 
-  it('marks the Playground available and the other cards as planned with their phase', () => {
+  it('marks the Analyzer and Playground available and the other cards as planned with their phase', () => {
     renderApp('/');
     expect(screen.getAllByText(/Planned · Phase \d/)).toHaveLength(3);
-    expect(screen.getAllByText('Available')).toHaveLength(1);
+    expect(screen.getAllByText('Available')).toHaveLength(2);
   });
 });
 

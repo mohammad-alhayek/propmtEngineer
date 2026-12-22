@@ -15,11 +15,11 @@ function Row({ label, source, value }: { label: string; source: string; value: s
   );
 }
 
-export function MetricsPanel({ metrics }: { metrics: Metrics }) {
+export function MetricsPanel({ metrics, title = 'Metrics' }: { metrics: Metrics; title?: string }) {
   const cost = metrics.estimatedCostUsd;
   return (
-    <Card aria-label="Metrics">
-      <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-zinc-400">Metrics</h2>
+    <Card aria-label={title}>
+      <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-zinc-400">{title}</h2>
       <dl>
         <Row label="Latency" source="Measured by the backend" value={`${metrics.latencyMs.toLocaleString('en-US')} ms`} />
         <Row label="Prompt tokens" source="Provider-reported" value={na(metrics.promptTokens)} />

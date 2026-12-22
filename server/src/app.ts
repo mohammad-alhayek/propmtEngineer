@@ -69,6 +69,7 @@ export function createApp(deps: AppDeps): express.Express {
     await orchestrator.resetUsage();
     ok(res, orchestrator.usageSummary());
   });
+  app.post('/api/analyze', async (req, res) => ok(res, await orchestrator.analyze(req.body)));
   app.post('/api/generate', async (req, res) => ok(res, await orchestrator.generate(req.body)));
 
   // Error responses are fixed strings: nothing from the request or the provider is echoed.

@@ -12,8 +12,8 @@ Requirements: [PRD.md](PRD.md). Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 | 0 Documentation | completed |
 | 1 Scaffold and shell | completed and approved |
 | 2 Secure backend core | completed and approved |
-| 3 API Settings and Playground (optional execution tool) | implemented; manual smoke test passed with gemini-3.1-flash-lite; awaiting approval and commit |
-| 4 Prompt Analyzer and Scoring | not started |
+| 3 API Settings and Playground (optional execution tool) | completed and approved (manual smoke test passed with gemini-3.1-flash-lite) |
+| 4 Prompt Analyzer and Scoring | completed and approved for MVP |
 | 5 Structured Prompt Builder and advanced optimization | not started |
 | 6 Prompt Comparison and Library | not started |
 | 7 Final polish and hardening | not started |
@@ -50,11 +50,13 @@ Modal (key, connection test, budgets), model config incl. thinking, response vie
 **Accept:** end-to-end with mocks; system and user prompts sent separately; a result can be saved to a saved prompt; N/A and "Estimated" labels correct; controls disabled while running; connection test uses the non-generation path when available; no external calls on load/navigation; one manual real-key smoke test by the user.
 
 ## Phase 4 — Prompt Analyzer and Scoring (primary feature)
+**Status: completed and approved for MVP. Automated tests are mocked. The manual real-key smoke test was run by the user and accepted; no per-run figures were supplied for this record.**
+**Known limitation (accepted for MVP):** scores are subjective model judgements, so re-analyzing an optimized prompt may produce a lower score than the original, and the optimized prompt is not guaranteed to be better. Improving optimization quality is deferred to Phase 5.
 Analyzer page; `POST /api/analyze` (one structured Gemini request per analysis); hand-written validator for the model's JSON; documented rubric and local overall score; strengths, weaknesses, missing requirements, recommendations; optimized prompt; local approximate token estimates; analysis metrics (usage, latency, estimated cost); copy/send optimized prompt to the Playground.
 **Accept (mocked tests):** exactly one provider request per analysis and none on load/navigation; the submitted prompt is sent as delimited data and a prompt containing instructions ("ignore previous instructions", fake JSON) cannot change the schema, scores or behavior; invalid or partial model output is rejected or shown as failed without invented values; overall score is computed locally from the six sub-scores; scores labelled subjective, token estimates labelled "≈ approx." and never mixed with provider-reported usage; N/A for missing usage; cost labelled Estimated; budgets, deadline, idempotency and blocked-response handling as in Phase 2; optimized prompt shown with an intent-preservation note; controls disabled while running.
 
 ## Phase 5 — Structured Prompt Builder and advanced optimization
-Structured fields (incl. requirements), live preview, approximate token estimate, advanced optimization (builds on the analyzer), save, copy and send to Analyzer/Playground.
+Structured fields (incl. requirements), live preview, approximate token estimate, advanced optimization (builds on the analyzer; includes improving optimization quality and score consistency on re-analysis, deferred from Phase 4), save, copy and send to Analyzer/Playground.
 **Accept:** preview is network-free; estimate labelled approximate; any AI step only on click and counted against the generation budget; saved prompt reopens with fields intact.
 
 ## Phase 6 — Prompt Comparison and Library

@@ -14,6 +14,14 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: 'home', summary: 'Overview and navigation' },
   {
+    to: '/analyzer',
+    label: 'Analyzer',
+    icon: 'analyzer',
+    summary: 'Score a prompt, see what is missing, and get an optimized version.',
+    phase: 4,
+    available: true,
+  },
+  {
     to: '/builder',
     label: 'Prompt Builder',
     icon: 'builder',

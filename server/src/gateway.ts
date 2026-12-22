@@ -14,6 +14,7 @@ export interface GenerateParams {
   topP: number | null;
   maxOutputTokens: number;
   thinkingLevel: ThinkingLevel | null; // null = no thinking control sent
+  jsonOutput?: boolean; // responseMimeType application/json (documented for generateContent)
   signal: AbortSignal;
 }
 
@@ -108,6 +109,7 @@ export function createGeminiGateway(opts: GeminiGatewayOptions): Gateway {
             ...(p.topP !== null ? { topP: p.topP } : {}),
             maxOutputTokens: p.maxOutputTokens,
             candidateCount: 1,
+            ...(p.jsonOutput ? { responseMimeType: 'application/json' } : {}),
             ...(p.thinkingLevel ? { thinkingConfig: { thinkingLevel: SDK_LEVEL[p.thinkingLevel] } } : {}),
             automaticContinuation: false,
             abortSignal: p.signal,

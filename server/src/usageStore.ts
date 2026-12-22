@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS: UsageSettings = { generationBudget: 30, nonGenera
 // edited, so it is moved to the current defaults; any other stored value is an intentional choice and is kept.
 const PREVIOUS_DEFAULTS: UsageSettings = { generationBudget: 30, nonGenerationBudget: 20, defaultMaxOutputTokens: 2048 };
 const KEEP_DAYS = 31;
-const OPERATIONS: UsageOperation[] = ['generate', 'compare', 'enhance', 'evaluate', 'keyTest'];
+const OPERATIONS: UsageOperation[] = ['generate', 'analyze', 'compare', 'enhance', 'evaluate', 'keyTest'];
 
 const zeroCounters = (): UsageCounters => ({ requests: 0, success: 0, failure: 0, blocked: 0, ambiguous: 0, unresolved: 0 });
 const emptyDay = (date: string): UsageDay => ({

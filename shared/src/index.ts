@@ -19,6 +19,7 @@ export const LIMITS = {
   apiKeyMin: 10,
   apiKeyMax: 512,
   budgetMax: 10_000,
+  analyzePromptChars: 20_000,
 } as const;
 
 export type ErrorCode =
@@ -31,6 +32,7 @@ export type ErrorCode =
   | 'USAGE_FILE_CORRUPT'
   | 'USAGE_UNRELIABLE'
   | 'IDEMPOTENCY_CONFLICT'
+  | 'ANALYSIS_INVALID'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'METHOD_NOT_ALLOWED'
@@ -163,7 +165,7 @@ export interface UsageCounters {
   unresolved: number;
 }
 
-export type UsageOperation = 'generate' | 'compare' | 'enhance' | 'evaluate' | 'keyTest';
+export type UsageOperation = 'generate' | 'analyze' | 'compare' | 'enhance' | 'evaluate' | 'keyTest';
 
 export interface UsageDay {
   date: string;
@@ -213,4 +215,74 @@ export interface SavedPrompt {
   createdAt: string;
   updatedAt: string;
   lastRun?: RunResult;
+}
+
+// ---- Prompt analysis (Phase 4) ----
+export const ANALYSIS_CRITERIA = ['clarity', 'context', 'specificity', 'constraints', 'taskDefinition', 'outputFormat'] as const;
+export type AnalysisCriterion = (typeof ANALYSIS_CRITERIA)[number];
+
+// The documented rubric. Used verbatim to instruct the analyzer and to explain scores in the UI.
+// Weights sum to 100. Scores are the model's subjective judgement; the overall score is computed locally.
+export const ANALYSIS_RUBRIC: Record<AnalysisCriterion, { label: string; weight: number; description: string }> = {
+  clarity: { label: 'Clarity', weight: 20, description: 'Plain, unambiguous wording; one reasonable reading.' },
+  context: { label: 'Context', weight: 15, description: 'Background, audience and purpose the task needs are given.' },
+  specificity: { label: 'Specificity', weight: 20, description: 'Concrete details instead of vague words such as "good" or "some".' },
+  constraints: { label: 'Constraints', weight: 15, description: 'Limits and rules that matter (length, scope, tone, things to avoid) are stated.' },
+  taskDefinition: { label: 'Task definition', weight: 20, description: 'The action to perform and the success criteria are explicit.' },
+  outputFormat: { label: 'Output format', weight: 10, description: 'The shape of the answer (structure, language, length) is specified.' },
+};
+
+export const SCORE_BANDS = [
+  { min: 90, label: 'Excellent', meaning: 'Little or nothing to improve.' },
+  { min: 75, label: 'Good', meaning: 'Works well; minor gaps.' },
+  { min: 50, label: 'Fair', meaning: 'Usable but with notable gaps.' },
+  { min: 25, label: 'Weak', meaning: 'Major gaps; results will vary widely.' },
+  { min: 0, label: 'Poor', meaning: 'Barely defines a task.' },
+] as const;
+
+export const scoreBand = (score: number) => SCORE_BANDS.find((b) => score >= b.min) ?? SCORE_BANDS[SCORE_BANDS.length - 1]!;
+
+export interface CriterionScore {
+  score: number; // integer 0-100, subjective
+  rationale: string;
+}
+
+export interface AnalysisContent {
+  scores: Record<AnalysisCriterion, CriterionScore>;
+  strengths: string[];
+  weaknesses: string[];
+  missingRequirements: string[];
+  recommendations: string[];
+  optimizedPrompt: string;
+  intentNote: string;
+}
+
+// Weighted mean of the six sub-scores, rounded. Computed locally: the model never supplies it.
+export function computeOverallScore(scores: Record<AnalysisCriterion, { score: number }>): number {
+  let sum = 0;
+  for (const c of ANALYSIS_CRITERIA) sum += scores[c].score * ANALYSIS_RUBRIC[c].weight;
+  return Math.round(sum / ANALYSIS_CRITERIA.reduce((n, c) => n + ANALYSIS_RUBRIC[c].weight, 0));
+}
+
+// Rough local estimate (about 4 characters per token). NOT a provider count; always shown as approximate.
+export const estimateTokens = (text: string): number => (text.length === 0 ? 0 : Math.ceil(text.length / 4));
+
+export interface AnalyzeRequest {
+  requestId: string;
+  prompt: string;
+  model: string;
+}
+
+export interface AnalysisResult {
+  requestId: string;
+  // analyzed: structured analysis present. blocked: the provider withheld output; there is no analysis.
+  outcome: 'analyzed' | 'blocked';
+  model: string;
+  analysis: AnalysisContent | null;
+  overallScore: number | null; // computed locally from the six scores
+  finishReason: string | null;
+  blockReason: string | null;
+  // Usage, latency and cost of the analysis request itself (not of running the analyzed prompt).
+  metrics: Metrics;
+  replayed: boolean;
 }

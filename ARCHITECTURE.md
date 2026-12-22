@@ -66,7 +66,7 @@ Cost: `(prompt − cached)·inRate + cached·cachedRate + (output + thinking)·o
 
 The route table (`server/src/routes.ts`) drives method validation, the local/external class and request logging. `/api/generate` returns `ok:true` with `outcome` = completed | truncated | incomplete | blocked; a blocked result has empty text and a `blockReason`/`finishReason`, and is never a usable success. All external endpoints are tagged in code. A guard test fails if any is called on load/navigation.
 
-## Prompt analysis (Phase 4 design constraints)
+## Prompt analysis (Phase 4, implemented)
 
 The product's primary flow reuses the Phase 2 backend: key store, reserve-then-settle budgets, deadline, idempotency, sanitized errors, metrics and cost.
 
@@ -75,7 +75,7 @@ The product's primary flow reuses the Phase 2 backend: key store, reserve-then-s
 - **Rubric.** Six sub-scores (clarity, context, specificity, constraints, task definition, output format), each 0–100 with a defined meaning per band, documented in code and shown in the UI. The overall score is computed locally from the sub-scores by fixed weights, not taken from the model. All scores are labelled subjective.
 - **Optimized prompt.** Must preserve intent and add no requirements the user did not state; assumptions or missing information are listed as questions/recommendations instead.
 - **Three kinds of numbers, kept apart:** subjective scores (model judgement); token estimates for the original and optimized prompt (local, "≈ approx.", not provider counts); the analysis request's usage, latency and estimated cost (provider-reported or measured, N/A when unavailable).
-- Analysis counts against the generation budget; usage operation `analyze`.
+- Analysis counts against the generation budget; usage operation `analyze`. It shares the single in-flight lock with `/api/generate`. Request: `{requestId, prompt (≤20,000 chars), model}`. Provider call: documented `responseMimeType: application/json`, temperature 0.2 (omitted for models that ignore sampling), up to 8,192 output tokens, provider-default thinking. Blocked output returns `ok:true` with `outcome: blocked` and no analysis; output that fails the strict validator (exact keys, integer 0–100 scores, bounded lists; only one surrounding json fence tolerated) returns `ANALYSIS_INVALID`, is counted with its tokens, is stored for idempotent replay, and is never repaired or retried. Code: `server/src/analysis.ts`; rubric, weights and `computeOverallScore` in `shared/`.
 
 ## Budget & concurrency
 

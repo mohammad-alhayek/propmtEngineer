@@ -16,7 +16,8 @@ export function renderApp(path = '/') {
 
 /** Level-1 heading expected on each route. */
 export const ROUTE_HEADINGS: Record<string, RegExp> = {
-  '/': /Build, test, and compare prompts/,
+  '/': /Analyze and optimize prompts/,
+  '/analyzer': /^Prompt Analyzer$/,
   '/builder': /^Prompt Builder$/,
   '/playground': /^Playground$/,
   '/comparison': /^Prompt Comparison$/,

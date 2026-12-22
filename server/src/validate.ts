@@ -1,5 +1,5 @@
 import { LIMITS, THINKING_LEVELS } from '@promptforge/shared';
-import type { GenerateRequest, ModelConfig, ModelInfo, PromptInput, ThinkingConfig, UsageSettings } from '@promptforge/shared';
+import type { AnalyzeRequest, GenerateRequest, ModelConfig, ModelInfo, PromptInput, ThinkingConfig, UsageSettings } from '@promptforge/shared';
 import type { Registry } from './models.js';
 
 export class ValidationError extends Error {}
@@ -128,4 +128,16 @@ export function validateKeyTest(body: unknown, registry: Registry): ModelInfo {
   if (body['model'] === undefined) return registry.models[0] as ModelInfo;
   const m = typeof body['model'] === 'string' ? registry.get(body['model']) : undefined;
   return m ?? fail('Unknown model.');
+}
+
+export function validateAnalyzeRequest(body: unknown, registry: Registry): { req: AnalyzeRequest; model: ModelInfo } {
+  if (!isObj(body)) return fail('Request body must be a JSON object.');
+  onlyKeys(body, ['requestId', 'prompt', 'model'], 'request');
+  const requestId = validateRequestId(body['requestId']);
+  const prompt = body['prompt'];
+  if (typeof prompt !== 'string' || prompt.trim().length === 0) return fail('prompt must be a non-empty string.');
+  if (prompt.length > LIMITS.analyzePromptChars) return fail(`prompt exceeds ${LIMITS.analyzePromptChars} characters.`);
+  const model = typeof body['model'] === 'string' ? registry.get(body['model']) : undefined;
+  if (!model) return fail('Unknown model.');
+  return { req: { requestId, prompt, model: model.id }, model };
 }

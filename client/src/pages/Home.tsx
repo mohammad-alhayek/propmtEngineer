@@ -28,15 +28,13 @@ export default function Home() {
       <section className="mb-10">
         <p className="mb-3 text-sm font-medium text-accent-soft">Prompt engineering studio</p>
         <h1 className="max-w-2xl text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-          Build, test, and compare prompts with{' '}
+          Analyze and optimize prompts with{' '}
           <span className="bg-gradient-to-r from-violet-300 to-accent bg-clip-text text-transparent">
             {APP_NAME}
           </span>
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-zinc-300">
-          A local workspace for creating, running, comparing, and saving prompts against Gemini.
-          Each Playground run reports measured latency, provider-reported token counts, and
-          estimated cost, under a daily request budget (a count of requests, not a spending limit).
+          Paste a raw prompt and Gemini evaluates it without running it: a quality score against a fixed rubric, what is weak or missing, and an optimized version that keeps your intent. Each analysis reports measured latency, provider-reported token counts, and estimated cost, under a daily request budget (a count of requests, not a spending limit).
         </p>
         <div
           role="note"
@@ -44,12 +42,12 @@ export default function Home() {
         >
           <Badge tone="accent">Early build</Badge>
           <span>
-            The Playground and API Settings work. The Builder, Comparison and Library are not built yet.
+            The Analyzer, the Playground and API Settings work. The Builder, Comparison and Library are not built yet.
             Gemini is contacted only when you press Run or Test connection.
           </span>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
-          <ButtonLink to="/builder">Open Prompt Builder</ButtonLink>
+          <ButtonLink to="/analyzer">Analyze a prompt</ButtonLink>
           <ButtonLink to="/playground" variant="secondary">
             Go to Playground
           </ButtonLink>

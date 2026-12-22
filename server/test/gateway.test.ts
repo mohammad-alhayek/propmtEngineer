@@ -84,6 +84,14 @@ describe('gateway guards (pinned by the 2A probes)', () => {
     expect(JSON.stringify(plain.seen[0]?.body)).not.toContain('thinkingConfig');
   });
 
+  it('requests JSON output (documented responseMimeType) only when asked', async () => {
+    const { gw, seen } = setup(() => okResponse());
+    await gw.generate(params({ jsonOutput: true }));
+    await gw.generate(params());
+    expect((seen[0]?.body?.['generationConfig'] as Record<string, unknown>)['responseMimeType']).toBe('application/json');
+    expect(seen[1]?.body?.['generationConfig'] as Record<string, unknown>).not.toHaveProperty('responseMimeType');
+  });
+
   it('a blocked prompt resolves with a blockReason and no text; usage is passed through untouched', async () => {
     const { gw } = setup(() => json({ promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 3 } }));
     const out = await gw.generate(params());

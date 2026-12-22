@@ -9,10 +9,10 @@ describe('routes', () => {
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
   });
 
-  it('lists all five pages in the sidebar', () => {
+  it('lists all six pages in the sidebar', () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(5);
+    expect(within(nav).getAllByRole('link')).toHaveLength(6);
   });
 
   it('navigates between pages by clicking sidebar links and marks the current one', () => {

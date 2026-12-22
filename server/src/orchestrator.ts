@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, UsageSummary } from '@promptforge/shared';
+import { computeOverallScore } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, ModelInfo, UsageSummary } from '@promptforge/shared';
+import { ANALYSIS_MAX_OUTPUT_TOKENS, ANALYSIS_TEMPERATURE, ANALYZER_SYSTEM_INSTRUCTION, AnalysisFormatError, buildAnalysisUserTurn, parseAnalysis } from './analysis.js';
 import { buildMetrics } from './cost.js';
 import { AppError } from './errors.js';
 import { IdempotencyCache, fingerprint } from './idempotency.js';
@@ -9,7 +11,7 @@ import type { Gateway, RawGeneration } from './gateway.js';
 import type { KeyStore } from './keyStore.js';
 import type { Registry } from './models.js';
 import type { SettleStatus, UsageStore } from './usageStore.js';
-import { ValidationError, validateGenerateRequest, validateKeyTest } from './validate.js';
+import { ValidationError, validateAnalyzeRequest, validateGenerateRequest, validateKeyTest } from './validate.js';
 
 export const MAX_ORPHANS = 2;
 export const DEFAULT_DEADLINE_MS = 60_000;
@@ -19,12 +21,13 @@ export interface OrchestratorDeps {
   keys: KeyStore;
   usage: UsageStore;
   gateway: Gateway;
-  idempotency?: IdempotencyCache<GenerateResult>;
+  idempotency?: IdempotencyCache<AnyResult>;
   deadlineMs?: number;
   maxOrphans?: number;
   now?: () => Date;
 }
 
+type AnyResult = GenerateResult | AnalysisResult;
 type Raced<T> = { kind: 'ok'; value: T } | { kind: 'error'; error: unknown } | { kind: 'timeout' };
 
 // Finish reasons that mean the output was withheld rather than cut short.
@@ -40,7 +43,7 @@ export function classifyOutcome(raw: RawGeneration): GenerationOutcome {
 }
 
 export class Orchestrator {
-  readonly idempotency: IdempotencyCache<GenerateResult>;
+  readonly idempotency: IdempotencyCache<AnyResult>;
   readonly #locks = new Map<string, string>(); // operation -> owner token
   readonly #orphans = new Set<string>();
   readonly #deadlineMs: number;
@@ -48,7 +51,7 @@ export class Orchestrator {
   readonly #now: () => Date;
 
   constructor(private readonly d: OrchestratorDeps) {
-    this.idempotency = d.idempotency ?? new IdempotencyCache<GenerateResult>();
+    this.idempotency = d.idempotency ?? new IdempotencyCache<AnyResult>();
     this.#deadlineMs = d.deadlineMs ?? DEFAULT_DEADLINE_MS;
     this.#maxOrphans = d.maxOrphans ?? MAX_ORPHANS;
     this.#now = d.now ?? (() => new Date());
@@ -119,21 +122,27 @@ export class Orchestrator {
     const apiKey = this.d.keys.reveal();
     if (apiKey === null) throw new AppError('NO_KEY', 'No API key is set.');
 
-    const scope = IdempotencyCache.scope('generate', this.d.keys.generation, req.requestId);
-    const begin = this.idempotency.begin(scope, fingerprint({ i: req.input, c: req.config }));
+    return this.#gated('generate', req.requestId, fingerprint({ i: req.input, c: req.config }), (reservation) => this.#execute(req, model, apiKey, reservation)) as Promise<GenerateResult>;
+  }
+
+  // Shared by every external generation: idempotency, one-at-a-time lock, orphan cap, persisted
+  // reservation, exactly-once settlement. `execute` owns the provider call and settles its own outcome.
+  async #gated(operation: 'generate' | 'analyze', requestId: string, fp: string, execute: (reservation: string) => Promise<StoredOutcome<AnyResult>>): Promise<AnyResult> {
+    const scope = IdempotencyCache.scope(operation, this.d.keys.generation, requestId);
+    const begin = this.idempotency.begin(scope, fp);
     if (begin.kind === 'conflict') throw new AppError('IDEMPOTENCY_CONFLICT', 'This requestId was already used with different content.');
     if (begin.kind === 'inflight') throw new AppError('BUSY', 'This request is already running.');
-    if (begin.kind === 'replay') return this.#replay(begin.outcome);
+    if (begin.kind === 'replay') return this.#replayOrThrow(begin.outcome, true);
 
-    const token = this.#acquire('generate');
+    const token = this.#acquire('generate'); // one external generation at a time, whatever its kind
     if (!token) {
       this.idempotency.abandon(scope);
-      throw new AppError('BUSY', 'Another generation is already running.');
+      throw new AppError('BUSY', 'Another generation or analysis is already running.');
     }
     let reservation: string;
     try {
       this.#checkOrphans();
-      reservation = await this.d.usage.reserve('generation', 'generate'); // persisted before any provider call
+      reservation = await this.d.usage.reserve('generation', operation); // persisted before any provider call
     } catch (e) {
       this.idempotency.abandon(scope);
       this.#release('generate', token);
@@ -141,9 +150,9 @@ export class Orchestrator {
     }
 
     // From here the provider may have been reached: every exit settles the reservation exactly once.
-    let outcome: StoredOutcome<GenerateResult>;
+    let outcome: StoredOutcome<AnyResult>;
     try {
-      outcome = await this.#execute(req, model, apiKey, reservation);
+      outcome = await execute(reservation);
     } catch {
       // Unexpected local failure after the reservation: keep it counted, settle once, never leave the entry in flight.
       await this.d.usage.settle(reservation, 'ambiguous');
@@ -157,6 +166,64 @@ export class Orchestrator {
       this.idempotency.complete(scope, outcome);
     }
     return this.#replayOrThrow(outcome, false);
+  }
+
+  async analyze(body: unknown): Promise<AnalysisResult> {
+    let parsed: ReturnType<typeof validateAnalyzeRequest>;
+    try {
+      parsed = validateAnalyzeRequest(body, this.d.registry);
+    } catch (e) {
+      if (e instanceof ValidationError) throw new AppError('INVALID_INPUT', e.message);
+      throw e;
+    }
+    const { req, model } = parsed;
+    const apiKey = this.d.keys.reveal();
+    if (apiKey === null) throw new AppError('NO_KEY', 'No API key is set.');
+    return this.#gated('analyze', req.requestId, fingerprint({ p: req.prompt, m: req.model }), (reservation) => this.#executeAnalysis(req, model, apiKey, reservation)) as Promise<AnalysisResult>;
+  }
+
+  async #executeAnalysis(req: AnalyzeRequest, model: ModelInfo, apiKey: string, reservation: string): Promise<StoredOutcome<AnalysisResult>> {
+    const started = performance.now();
+    // ONE request. The submitted prompt travels only inside the delimited user turn, never in the
+    // system instruction. Thinking is left at the provider default (levels are unverified for most models).
+    const raced = await this.#race((signal) =>
+      this.d.gateway.generate({
+        apiKey,
+        model: req.model,
+        systemPrompt: ANALYZER_SYSTEM_INSTRUCTION,
+        userPrompt: buildAnalysisUserTurn(req.prompt),
+        temperature: model.samplingIgnored === true ? null : ANALYSIS_TEMPERATURE,
+        topP: null,
+        maxOutputTokens: Math.min(ANALYSIS_MAX_OUTPUT_TOKENS, model.outputTokenLimit),
+        thinkingLevel: null,
+        jsonOutput: true,
+        signal,
+      }),
+    );
+    const latency = performance.now() - started;
+    if (raced.kind === 'timeout') {
+      await this.d.usage.settle(reservation, 'ambiguous');
+      return this.#failure('PROVIDER_TIMEOUT', `No answer within ${Math.round(this.#deadlineMs / 1000)} s. The request may still be processed by the provider and is counted against your budget.`);
+    }
+    if (raced.kind === 'error') return this.#settleError(reservation, raced.error);
+
+    const raw = raced.value;
+    const metrics = buildMetrics(model, raw.usage, latency, this.#now());
+    const base = { requestId: req.requestId, model: req.model, finishReason: raw.finishReason, blockReason: raw.blockReason, metrics, replayed: false };
+    const withheld = raw.blockReason !== null || (raw.text.trim() === '' && raw.finishReason !== null && WITHHELD.has(raw.finishReason));
+    if (withheld) {
+      await this.d.usage.settle(reservation, 'blocked', metrics);
+      return { ok: true, data: { ...base, outcome: 'blocked', analysis: null, overallScore: null } };
+    }
+    // The provider call itself succeeded (tokens were spent); the verdict on the content is separate.
+    await this.d.usage.settle(reservation, 'success', metrics);
+    try {
+      const analysis = parseAnalysis(raw.text);
+      return { ok: true, data: { ...base, outcome: 'analyzed', analysis, overallScore: computeOverallScore(analysis.scores) } };
+    } catch (e) {
+      const why = raw.finishReason === 'MAX_TOKENS' ? 'The response hit the output limit and was cut off.' : e instanceof AnalysisFormatError ? 'The response did not match the required structure.' : 'The response could not be read.';
+      return this.#failure('ANALYSIS_INVALID', `${why} No analysis was produced and nothing was repaired or guessed. The request was counted against your budget.`);
+    }
   }
 
   async #execute(req: ReturnType<typeof validateGenerateRequest>['req'], model: ReturnType<typeof validateGenerateRequest>['model'], apiKey: string, reservation: string): Promise<StoredOutcome<GenerateResult>> {
@@ -226,10 +293,7 @@ export class Orchestrator {
     return { ok: false, code, message };
   }
 
-  #replay(outcome: StoredOutcome<GenerateResult>): GenerateResult {
-    return this.#replayOrThrow(outcome, true);
-  }
-  #replayOrThrow(outcome: StoredOutcome<GenerateResult>, replayed: boolean): GenerateResult {
+  #replayOrThrow(outcome: StoredOutcome<AnyResult>, replayed: boolean): AnyResult {
     if (outcome.ok) return { ...outcome.data, replayed };
     throw new AppError(outcome.code, outcome.message);
   }

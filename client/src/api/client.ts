@@ -1,4 +1,6 @@
 import type {
+  AnalysisResult,
+  AnalyzeRequest,
   ApiResult,
   ErrorCode,
   GenerateRequest,
@@ -43,5 +45,6 @@ export const api = {
   putSettings: (s: Partial<UsageSettings>) => call<UsageSummary>('PUT', '/api/usage/settings', s),
   resetUsage: () => call<UsageSummary>('POST', '/api/usage/reset', { confirm: true }),
   testKey: (model?: string) => call<KeyTestResult>('POST', '/api/key/test', model ? { model } : {}),
+  analyze: (req: AnalyzeRequest) => call<AnalysisResult>('POST', '/api/analyze', req),
   generate: (req: GenerateRequest) => call<GenerateResult>('POST', '/api/generate', req),
 };

@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
-import type { ApiResult, GenerateRequest, GenerateResult, ModelsInfo, UsageSummary } from '@promptforge/shared';
+import { ANALYSIS_CRITERIA, computeOverallScore } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, ApiResult, GenerateRequest, GenerateResult, ModelsInfo, UsageSummary } from '@promptforge/shared';
 
 export interface Call {
   method: string;
@@ -46,7 +47,18 @@ export function uninstallMockApi() {
   vi.unstubAllGlobals();
 }
 
-const EXTERNAL = new Set(['POST /api/generate', 'POST /api/key/test']);
+export const okAnalysis = (over: Partial<AnalysisResult> = {}): AnalysisResult => {
+  const scores = Object.fromEntries(ANALYSIS_CRITERIA.map((c, i) => [c, { score: 40 + i * 10, rationale: `Because ${c}.` }])) as never;
+  return {
+    requestId: 'r', outcome: 'analyzed', model: 'gemini-3.1-flash-lite',
+    analysis: { scores, strengths: ['Has a verb'], weaknesses: ['No audience'], missingRequirements: ['Audience'], recommendations: ['Name the audience'], optimizedPrompt: 'Write a short summary for [audience].', intentNote: 'Kept the summary request.' },
+    overallScore: computeOverallScore(scores), finishReason: 'STOP', blockReason: null,
+    metrics: { latencyMs: 2100, promptTokens: 300, outputTokens: 400, thinkingTokens: null, cachedTokens: null, totalTokens: 700, estimatedCostUsd: null, costIsEstimate: true },
+    replayed: false, ...over,
+  };
+};
+
+const EXTERNAL = new Set(['POST /api/generate', 'POST /api/key/test', 'POST /api/analyze']);
 
 // In-memory stand-in for the local backend. Gemini is never contacted: this replaces fetch.
 export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {}) {
@@ -56,6 +68,7 @@ export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {
     calls: [] as Call[],
     generate: (...args: [GenerateRequest]): Promise<ApiResult<GenerateResult>> => (void args, Promise.resolve({ ok: true, data: okResult() })),
     testKey: (): Promise<ApiResult<{ reachable: true; model: string }>> => Promise.resolve({ ok: true, data: { reachable: true, model: 'gemini-3.8-flash' } }),
+    analyze: (...args: [AnalyzeRequest]): Promise<ApiResult<AnalysisResult>> => (void args, Promise.resolve({ ok: true, data: okAnalysis() })),
     unreachable: false,
     externalCalls: () => s.calls.filter((c) => EXTERNAL.has(`${c.method} ${c.path}`)),
   };
@@ -73,6 +86,7 @@ export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {
       case 'PUT /api/key': s.key = true; return ok({ configured: true });
       case 'DELETE /api/key': s.key = false; return ok({ configured: false });
       case 'POST /api/key/test': { const r = await s.testKey(); if (r.ok) s.usage.remaining.nonGeneration--; return reply(r); }
+      case 'POST /api/analyze': { const r = await s.analyze(body as AnalyzeRequest); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
       case 'POST /api/generate': { const r = await s.generate(body as GenerateRequest); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
       case 'PUT /api/usage/settings': s.usage = { ...s.usage, settings: { ...s.usage.settings, ...body } }; return ok(s.usage);
       case 'POST /api/usage/reset': s.usage = makeUsage(); return ok(s.usage);
