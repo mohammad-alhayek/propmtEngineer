@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { ClientErrorCode } from '../../api/client';
-import { saveGeneratedPrompt } from '../../storage/savedPrompts';
+import { SaveToLibrary } from '../SaveToLibrary';
 import { COUNTED, ERROR_TITLE } from '../../lib/errors';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -31,7 +31,6 @@ export function ErrorCard({ error }: { error: ApiError }) {
 export function PromptActions({ prompt, defaultTitle }: { prompt: string; defaultTitle: string }) {
   const navigate = useNavigate();
   const [note, setNote] = useState<string | null>(null);
-  const [title, setTitle] = useState(defaultTitle.slice(0, 120));
   async function copy() {
     try {
       await navigator.clipboard.writeText(prompt);
@@ -40,24 +39,15 @@ export function PromptActions({ prompt, defaultTitle }: { prompt: string; defaul
       setNote('Copy failed. Select the text and copy it manually.');
     }
   }
-  function save() {
-    const r = saveGeneratedPrompt(title, prompt);
-    setNote(r.ok ? 'Saved to the Library (browser storage). The project history is unchanged.' : r.message);
-  }
   return (
     <div className="mt-3 space-y-3">
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" onClick={() => void copy()}>Copy prompt</Button>
         <Button size="sm" variant="secondary" onClick={() => navigate('/playground', { state: { userPrompt: prompt } })}>Open in Playground (does not run)</Button>
         <Button size="sm" variant="secondary" onClick={() => navigate('/analyzer', { state: { prompt } })}>Open in Analyzer (does not run)</Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate('/comparison', { state: { a: prompt } })}>Compare (side A, does not run)</Button>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-48 flex-1">
-          <label className="mb-1 block text-xs text-zinc-300" htmlFor="lib-title">Library title</label>
-          <input id="lib-title" className={field} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
-        </div>
-        <Button size="sm" variant="secondary" onClick={save}>Save to Library</Button>
-      </div>
+      <SaveToLibrary text={prompt} defaultTitle={defaultTitle} source="project" />
       {note && <p role="status" className="text-sm text-zinc-300">{note}</p>}
     </div>
   );

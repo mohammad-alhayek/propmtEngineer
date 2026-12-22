@@ -41,6 +41,20 @@ export const okResult = (over: Partial<GenerateResult> = {}): GenerateResult => 
   replayed: false, ...over,
 });
 
+export const okEvaluation = (over: Record<string, unknown> = {}) => ({
+  requestId: 'r', outcome: 'evaluated', model: 'gemini-3.1-flash-lite', finishReason: 'STOP', blockReason: null, replayed: false,
+  metrics: { latencyMs: 1500, promptTokens: 500, outputTokens: 600, thinkingTokens: null, cachedTokens: null, totalTokens: 1100, estimatedCostUsd: null, costIsEstimate: true },
+  assessment: {
+    scores: Object.fromEntries(['clarity', 'specificity', 'context', 'constraints', 'taskDefinition', 'outputFormat', 'intentPreservation', 'tokenEfficiency'].map((c, i) => [c, { a: 50 + i, b: 70 - i, note: `Note about ${c}.` }])),
+    a: { strengths: ['A is short'], weaknesses: ['A is vague'], missingRequirements: ['A lacks audience'], unnecessaryInstructions: [] },
+    b: { strengths: ['B names the audience'], weaknesses: [], missingRequirements: [], unnecessaryInstructions: ['B repeats the length rule'] },
+    recommendation: { verdict: 'B', reasoning: 'B is more specific.' },
+  },
+  ...over,
+});
+const sideOk = (text: string, latencyMs: number) => ({ ok: true, result: { ...okResult({ responseText: text }), metrics: { latencyMs, promptTokens: 10, outputTokens: 20, thinkingTokens: null, cachedTokens: null, totalTokens: 30, estimatedCostUsd: 0.0001, costIsEstimate: true } } });
+export const okRun = (over: Record<string, unknown> = {}) => ({ requestId: 'r', status: 'complete', replayed: false, sides: [sideOk('{"answer": 1}', 800), sideOk('plain text output', 400)], ...over });
+
 let active: MockApi | null = null;
 export const currentMockApi = () => active;
 export function uninstallMockApi() {
@@ -60,7 +74,7 @@ export const okAnalysis = (over: Partial<AnalysisResult> = {}): AnalysisResult =
 };
 
 const EXTERNAL_RE = /^POST \/api\/projects\/[^/]+\/(generate-prompt|memory\/summarize)$/;
-const EXTERNAL = new Set(['POST /api/generate', 'POST /api/key/test', 'POST /api/analyze']);
+const EXTERNAL = new Set(['POST /api/generate', 'POST /api/key/test', 'POST /api/analyze', 'POST /api/compare/evaluate', 'POST /api/compare/run']);
 const isExternal = (c: { method: string; path: string }) => EXTERNAL.has(`${c.method} ${c.path}`) || EXTERNAL_RE.test(`${c.method} ${c.path}`);
 
 // In-memory stand-in for the local backend. Gemini is never contacted: this replaces fetch.
@@ -72,6 +86,8 @@ export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {
     generate: (...args: [GenerateRequest]): Promise<ApiResult<GenerateResult>> => (void args, Promise.resolve({ ok: true, data: okResult() })),
     testKey: (): Promise<ApiResult<{ reachable: true; model: string }>> => Promise.resolve({ ok: true, data: { reachable: true, model: 'gemini-3.8-flash' } }),
     analyze: (...args: [AnalyzeRequest]): Promise<ApiResult<AnalysisResult>> => (void args, Promise.resolve({ ok: true, data: okAnalysis() })),
+    compareEvaluate: (...args: [unknown]): Promise<ApiResult<unknown>> => (void args, Promise.resolve({ ok: true, data: okEvaluation() })),
+    compareRun: (...args: [unknown]): Promise<ApiResult<unknown>> => (void args, Promise.resolve({ ok: true, data: okRun() })),
     unreachable: false,
     pj: makeProjectsMock(),
     externalCalls: () => s.calls.filter(isExternal),
@@ -92,6 +108,8 @@ export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {
       case 'POST /api/key/test': { const r = await s.testKey(); if (r.ok) s.usage.remaining.nonGeneration--; return reply(r); }
       case 'POST /api/analyze': { const r = await s.analyze(body as AnalyzeRequest); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
       case 'POST /api/generate': { const r = await s.generate(body as GenerateRequest); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
+      case 'POST /api/compare/evaluate': { const r = await s.compareEvaluate(body); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
+      case 'POST /api/compare/run': { const r = await s.compareRun(body); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation -= 2; return reply(r); }
       case 'PUT /api/usage/settings': s.usage = { ...s.usage, settings: { ...s.usage.settings, ...body } }; return ok(s.usage);
       case 'POST /api/usage/reset': s.usage = makeUsage(); return ok(s.usage);
       default: {

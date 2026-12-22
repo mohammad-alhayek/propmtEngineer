@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AnalysisResult, AnalyzeRequest, GenerateProjectRequest, GenerateRequest, ProjectGenerateResult, SummarizeMemoryRequest, SummarizeMemoryResult, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, CompareEvaluationRequest, CompareEvaluationResult, CompareRunRequest, CompareRunResult, GenerateProjectRequest, GenerateRequest, ProjectGenerateResult, SummarizeMemoryRequest, SummarizeMemoryResult, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
 import { api, type ClientResult } from '../api/client';
 
 export interface ConnectionTest {
@@ -27,6 +27,8 @@ interface ApiState {
   generate: (req: GenerateRequest) => Promise<ClientResult<GenerateResult>>;
   generateProjectPrompt: (projectId: string, req: GenerateProjectRequest) => Promise<ClientResult<ProjectGenerateResult>>;
   summarizeMemory: (projectId: string, req: SummarizeMemoryRequest) => Promise<ClientResult<SummarizeMemoryResult>>;
+  compareEvaluate: (req: CompareEvaluationRequest) => Promise<ClientResult<CompareEvaluationResult>>;
+  compareRun: (req: CompareRunRequest) => Promise<ClientResult<CompareRunResult>>;
 }
 
 const Ctx = createContext<ApiState | null>(null);
@@ -123,6 +125,16 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       },
       async generateProjectPrompt(projectId, req) {
         const r = await api.generatePrompt(projectId, req);
+        await refreshUsage();
+        return r;
+      },
+      async compareEvaluate(req) {
+        const r = await api.compareEvaluate(req);
+        await refreshUsage();
+        return r;
+      },
+      async compareRun(req) {
+        const r = await api.compareRun(req);
         await refreshUsage();
         return r;
       },

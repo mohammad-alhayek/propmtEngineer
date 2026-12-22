@@ -12,6 +12,8 @@ export type RouteId =
   | 'usage.reset'
   | 'generate'
   | 'analyze'
+  | 'compare.evaluate'
+  | 'compare.run'
   | 'projects.list'
   | 'projects.create'
   | 'projects.get'
@@ -60,6 +62,8 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'usage.reset', method: 'POST', path: '/api/usage/reset', class: 'local' },
   { id: 'generate', method: 'POST', path: '/api/generate', class: 'external' },
   { id: 'analyze', method: 'POST', path: '/api/analyze', class: 'external' },
+  { id: 'compare.evaluate', method: 'POST', path: '/api/compare/evaluate', class: 'external', large: true },
+  { id: 'compare.run', method: 'POST', path: '/api/compare/run', class: 'external', large: true },
   { id: 'projects.list', method: 'GET', path: '/api/projects', class: 'local' },
   { id: 'projects.create', method: 'POST', path: '/api/projects', class: 'local' },
   { id: 'projects.get', method: 'GET', path: '/api/projects/:id', class: 'local' },

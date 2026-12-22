@@ -43,8 +43,8 @@ export default function Home() {
         >
           <Badge tone="accent">Early build</Badge>
           <span>
-            Projects, the Analyzer, the Playground and API Settings work. Comparison and Library are not built yet.
-            Gemini is contacted only when you press a button that says so (Generate, Summarize, Analyze, Run or Test connection).
+            Projects, the Analyzer, the Playground, Comparison, the Library and API Settings work.
+            Gemini is contacted only when you press a button that says so (Generate, Summarize, Analyze, Evaluate, Run or Test connection).
           </span>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">

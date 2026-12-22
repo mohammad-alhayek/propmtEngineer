@@ -79,6 +79,8 @@ export function createApp(deps: AppDeps): express.Express {
   });
   app.post('/api/analyze', async (req, res) => ok(res, await orchestrator.analyze(req.body)));
   app.post('/api/generate', async (req, res) => ok(res, await orchestrator.generate(req.body)));
+  app.post('/api/compare/evaluate', async (req, res) => ok(res, await orchestrator.compareEvaluate(req.body)));
+  app.post('/api/compare/run', async (req, res) => ok(res, await orchestrator.compareRun(req.body)));
   mountProjectRoutes(app, deps.projects, orchestrator);
 
   // Error responses are fixed strings: nothing from the request or the provider is echoed.

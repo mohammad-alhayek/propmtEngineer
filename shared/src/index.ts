@@ -242,6 +242,8 @@ export interface SavedPrompt {
   createdAt: string;
   updatedAt: string;
   lastRun?: RunResult;
+  // Where the entry came from. Optional, so data saved before Phase 6 still reads.
+  source?: 'project' | 'analyzer' | 'playground' | 'comparison' | 'manual';
 }
 
 // ---- Prompt analysis (Phase 4) ----
@@ -448,5 +450,64 @@ export interface SummarizeMemoryResult {
   finishReason: string | null;
   blockReason: string | null;
   metrics: Metrics;
+  replayed: boolean;
+}
+
+// ---- Prompt comparison (Phase 6) ----
+export const COMPARE_CRITERIA = ['clarity', 'specificity', 'context', 'constraints', 'taskDefinition', 'outputFormat', 'intentPreservation', 'tokenEfficiency'] as const;
+export type CompareCriterion = (typeof COMPARE_CRITERIA)[number];
+export const COMPARE_CRITERION_LABELS: Record<CompareCriterion, string> = {
+  clarity: 'Clarity',
+  specificity: 'Specificity',
+  context: 'Context',
+  constraints: 'Constraints',
+  taskDefinition: 'Task definition',
+  outputFormat: 'Output format',
+  intentPreservation: 'Intent preservation',
+  tokenEfficiency: 'Token efficiency',
+};
+
+export interface CompareEvaluationRequest {
+  requestId: string;
+  model: string;
+  promptA: string;
+  promptB: string;
+  confirm: true;
+}
+export interface PromptFindings {
+  strengths: string[];
+  weaknesses: string[];
+  missingRequirements: string[];
+  unnecessaryInstructions: string[];
+}
+export interface CompareAssessment {
+  scores: Record<CompareCriterion, { a: number; b: number; note: string }>; // subjective, 0-100
+  a: PromptFindings;
+  b: PromptFindings;
+  recommendation: { verdict: 'A' | 'B' | 'none'; reasoning: string }; // 'none' = no clear preference
+}
+export interface CompareEvaluationResult {
+  requestId: string;
+  outcome: 'evaluated' | 'blocked';
+  model: string;
+  assessment: CompareAssessment | null;
+  finishReason: string | null;
+  blockReason: string | null;
+  metrics: Metrics; // of the evaluation request itself
+  replayed: boolean;
+}
+
+export interface CompareRunRequest {
+  requestId: string;
+  config: ModelConfig;
+  a: PromptInput;
+  b: PromptInput;
+  confirm: true;
+}
+export type SideRun = { ok: true; result: GenerateResult } | { ok: false; error: { code: ErrorCode; message: string } };
+export interface CompareRunResult {
+  requestId: string;
+  status: 'complete' | 'partial' | 'failed';
+  sides: [SideRun, SideRun];
   replayed: boolean;
 }

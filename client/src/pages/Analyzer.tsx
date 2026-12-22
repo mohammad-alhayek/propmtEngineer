@@ -4,6 +4,7 @@ import { ANALYSIS_CRITERIA, ANALYSIS_RUBRIC, LIMITS, estimateTokens, scoreBand }
 import type { AnalysisResult } from '@promptforge/shared';
 import type { ClientErrorCode } from '../api/client';
 import { MetricsPanel } from '../components/MetricsPanel';
+import { SaveToLibrary } from '../components/SaveToLibrary';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -232,6 +233,7 @@ export default function Analyzer() {
                   <Button size="sm" variant="secondary" onClick={() => navigate('/playground', { state: { userPrompt: analysis.optimizedPrompt } })}>Open in Playground (does not run)</Button>
                 </div>
                 {copyNote && <p role="status" className="mt-2 text-sm text-zinc-300">{copyNote}</p>}
+                <div className="mt-3"><SaveToLibrary text={analysis.optimizedPrompt} defaultTitle={analyzed.slice(0, 60)} source="analyzer" /></div>
               </Card>
 
               <Card aria-label="Token estimates">

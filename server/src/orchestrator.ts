@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { computeOverallScore } from '@promptforge/shared';
-import type { AnalysisResult, AnalyzeRequest, ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, MemoryProposal, ModelInfo, ProjectGenerateResult, SummarizeMemoryResult, UsageOperation, UsageSummary } from '@promptforge/shared';
+import type { CompareAssessment, CompareEvaluationResult, CompareRunResult, SideRun, AnalysisResult, AnalyzeRequest, ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, MemoryProposal, ModelInfo, ProjectGenerateResult, SummarizeMemoryResult, UsageOperation, UsageSummary } from '@promptforge/shared';
 import { ANALYSIS_MAX_OUTPUT_TOKENS, ANALYSIS_TEMPERATURE, ANALYZER_SYSTEM_INSTRUCTION, AnalysisFormatError, buildAnalysisUserTurn, parseAnalysis } from './analysis.js';
 import { buildMetrics } from './cost.js';
+import { COMPARE_MAX_OUTPUT_TOKENS, COMPARE_SYSTEM_INSTRUCTION, COMPARE_TEMPERATURE, buildCompareUserTurn, parseCompareAssessment, validateCompareEvaluation, validateCompareRun } from './comparison.js';
 import { AppError } from './errors.js';
 import { IdempotencyCache, fingerprint } from './idempotency.js';
 import type { StoredOutcome } from './idempotency.js';
@@ -33,7 +34,7 @@ export interface OrchestratorDeps {
   now?: () => Date;
 }
 
-type AnyResult = GenerateResult | AnalysisResult | ProjectGenerateResult | SummarizeMemoryResult;
+type AnyResult = GenerateResult | AnalysisResult | CompareEvaluationResult | CompareRunResult | ProjectGenerateResult | SummarizeMemoryResult;
 type Raced<T> = { kind: 'ok'; value: T } | { kind: 'error'; error: unknown } | { kind: 'timeout' };
 
 // Finish reasons that mean the output was withheld rather than cut short.
@@ -232,6 +233,65 @@ export class Orchestrator {
     }
   }
 
+  // 6B: one structured request evaluating two prompts as data. Neither prompt is executed.
+  async compareEvaluate(body: unknown): Promise<CompareEvaluationResult> {
+    let req: ReturnType<typeof validateCompareEvaluation>;
+    try {
+      req = validateCompareEvaluation(body, this.d.registry);
+    } catch (e) {
+      if (e instanceof ValidationError) throw new AppError('INVALID_INPUT', e.message);
+      throw e;
+    }
+    const model = this.d.registry.get(req.model) as ModelInfo;
+    const apiKey = this.d.keys.reveal();
+    if (apiKey === null) throw new AppError('NO_KEY', 'No API key is set.');
+    const user = buildCompareUserTurn(req.promptA, req.promptB);
+    return this.#gated('compare', req.requestId, fingerprint({ k: 'eval', a: req.promptA, b: req.promptB, m: req.model }), async (reservation) => {
+      const r = await this.#callJson<CompareAssessment>(reservation, model, apiKey, COMPARE_SYSTEM_INSTRUCTION, user, parseCompareAssessment, { temperature: COMPARE_TEMPERATURE, maxOutput: COMPARE_MAX_OUTPUT_TOKENS });
+      if (r.kind === 'failed') return r.outcome;
+      const common = { requestId: req.requestId, model: req.model, ...r.base, replayed: false };
+      if (r.kind === 'blocked') return { ok: true, data: { ...common, outcome: 'blocked', assessment: null } };
+      return { ok: true, data: { ...common, outcome: 'evaluated', assessment: r.value } };
+    }) as Promise<CompareEvaluationResult>;
+  }
+
+  // 6C: both prompts run once each, identical config. Both requests are reserved before either is sent.
+  async compareRun(body: unknown): Promise<CompareRunResult> {
+    let parsed: ReturnType<typeof validateCompareRun>;
+    try {
+      parsed = validateCompareRun(body, this.d.registry);
+    } catch (e) {
+      if (e instanceof ValidationError) throw new AppError('INVALID_INPUT', e.message);
+      throw e;
+    }
+    const { req, model } = parsed;
+    const apiKey = this.d.keys.reveal();
+    if (apiKey === null) throw new AppError('NO_KEY', 'No API key is set.');
+    return this.#gated('compare', req.requestId, fingerprint({ k: 'run', a: req.a, b: req.b, c: req.config }), async (reservationA) => {
+      let reservationB: string;
+      try {
+        reservationB = await this.d.usage.reserve('generation', 'compare');
+      } catch (e) {
+        await this.d.usage.refund(reservationA); // nothing was sent
+        return e instanceof AppError ? this.#failure(e.code, e.message) : this.#failure('INTERNAL', 'Unexpected server error.');
+      }
+      const side = async (id: string, input: typeof req.a, reservation: string): Promise<SideRun> => {
+        let out: StoredOutcome<GenerateResult>;
+        try {
+          out = await this.#execute({ requestId: `${req.requestId}-${id}`, input, config: req.config }, model, apiKey, reservation);
+        } catch {
+          await this.d.usage.settle(reservation, 'ambiguous');
+          out = this.#failure('INTERNAL', 'Unexpected server error.');
+        }
+        return out.ok ? { ok: true, result: out.data } : { ok: false, error: { code: out.code, message: out.message } };
+      };
+      const a = await side('a', req.a, reservationA);
+      const b = await side('b', req.b, reservationB); // a failed A never cancels B, and nothing is retried
+      const okCount = [a, b].filter((x) => x.ok).length;
+      return { ok: true, data: { requestId: req.requestId, status: okCount === 2 ? 'complete' : okCount === 1 ? 'partial' : 'failed', sides: [a, b], replayed: false } };
+    }) as Promise<CompareRunResult>;
+  }
+
   #projects(): ProjectStore {
     if (!this.d.projects) throw new AppError('INTERNAL', 'Project storage is not available.');
     return this.d.projects;
@@ -240,7 +300,7 @@ export class Orchestrator {
   // One structured provider request for the project features. Same deadline, orphan tracking and
   // settlement rules as the analyzer. The provider call succeeded once it answers; the verdict on
   // the content (strict parse) is separate and never repaired or retried.
-  async #callJson<T>(reservation: string, model: ModelInfo, apiKey: string, system: string, user: string, parse: (raw: string) => T): Promise<
+  async #callJson<T>(reservation: string, model: ModelInfo, apiKey: string, system: string, user: string, parse: (raw: string) => T, opts: { temperature: number; maxOutput: number } = { temperature: GENERATION_TEMPERATURE, maxOutput: GENERATION_MAX_OUTPUT_TOKENS }): Promise<
     | { kind: 'failed'; outcome: StoredOutcome<never> }
     | { kind: 'blocked'; base: { finishReason: string | null; blockReason: string | null; metrics: ProjectGenerateResult['metrics'] } }
     | { kind: 'ok'; value: T; base: { finishReason: string | null; blockReason: string | null; metrics: ProjectGenerateResult['metrics'] } }
@@ -252,9 +312,9 @@ export class Orchestrator {
         model: model.id,
         systemPrompt: system,
         userPrompt: user,
-        temperature: model.samplingIgnored === true ? null : GENERATION_TEMPERATURE,
+        temperature: model.samplingIgnored === true ? null : opts.temperature,
         topP: null,
-        maxOutputTokens: Math.min(GENERATION_MAX_OUTPUT_TOKENS, model.outputTokenLimit),
+        maxOutputTokens: Math.min(opts.maxOutput, model.outputTokenLimit),
         thinkingLevel: null,
         jsonOutput: true,
         signal,

@@ -17,29 +17,17 @@ describe('Home copy', () => {
     expect(screen.getAllByText(/estimated cost/i).length).toBeGreaterThan(0);
   });
 
-  it('states what works and what does not yet', () => {
+  it('states what works', () => {
     renderApp('/');
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent(/early build/i);
-    expect(note).toHaveTextContent(/Projects, the Analyzer, the Playground and API Settings work/);
-    expect(note).toHaveTextContent(/not built yet/i);
+    expect(note).toHaveTextContent(/Projects, the Analyzer, the Playground, Comparison, the Library and API Settings work/);
   });
 
-  it('marks Projects, the Analyzer and the Playground available and the other cards as planned with their phase', () => {
+  it('marks every page available; none is a placeholder any more', () => {
     renderApp('/');
-    expect(screen.getAllByText(/Planned · Phase \d/)).toHaveLength(2);
-    expect(screen.getAllByText('Available')).toHaveLength(3);
+    expect(screen.queryAllByText(/Planned · Phase \d/)).toHaveLength(0);
+    expect(screen.getAllByText('Available')).toHaveLength(5);
   });
 });
 
-describe('placeholders are explicit', () => {
-  it.each(['/comparison', '/library'])(
-    'marks %s as not built yet',
-    (path) => {
-      renderApp(path);
-      expect(screen.getByText(/Planned · Phase \d/)).toBeInTheDocument();
-      expect(screen.getByText(/Not built yet/)).toBeInTheDocument();
-      expect(screen.getByText(/no working features yet/i)).toBeInTheDocument();
-    },
-  );
-});

@@ -1,6 +1,10 @@
 import type {
   AnalysisResult,
   AnalyzeRequest,
+  CompareEvaluationRequest,
+  CompareEvaluationResult,
+  CompareRunRequest,
+  CompareRunResult,
   ApiResult,
   ErrorCode,
   GenerateRequest,
@@ -68,6 +72,10 @@ export const api = {
   testKey: (model?: string) => call<KeyTestResult>('POST', '/api/key/test', model ? { model } : {}),
   analyze: (req: AnalyzeRequest) => call<AnalysisResult>('POST', '/api/analyze', req),
   generate: (req: GenerateRequest) => call<GenerateResult>('POST', '/api/generate', req),
+
+  // Comparison: both are external and only ever called from explicit, confirmed button handlers.
+  compareEvaluate: (req: CompareEvaluationRequest) => call<CompareEvaluationResult>('POST', '/api/compare/evaluate', req),
+  compareRun: (req: CompareRunRequest) => call<CompareRunResult>('POST', '/api/compare/run', req),
 
   // Projects. Everything below is local except generatePrompt and summarizeMemory (explicit clicks only).
   listProjects: () => call<ProjectListData>('GET', '/api/projects'),

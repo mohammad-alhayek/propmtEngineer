@@ -40,13 +40,10 @@ Metrics { latencyMs, promptTokens|null, outputTokens|null, thinkingTokens|null,
           cachedTokens|null, totalTokens|null, estimatedCostUsd|null, costBreakdown? }
 RunResult { id, input: PromptInput, config, responseText, metrics, createdAt }
 BuilderFields { role, task, context, requirements, constraints, outputFormat, examples, tone }
-SavedPrompt { id, title, prompt: PromptInput, fields?, category, tags[], favorite, createdAt, updatedAt, lastRun? }
-RunAttempt { id, status:'success'|'failed', result?, error?, startedAt, order }
-PromptSide { label, prompt: PromptInput, attempts: RunAttempt[] }
-Comparison { id, mode:'quick'|'benchmark', runsPerPrompt:1|3|5, sharedConfig,
-             sides:[PromptSide,PromptSide], status:'complete'|'partial'|'failed',
-             aggregates?: per side, per metric {n, min, median, avg, max}, checks?: per side local validation results,
-             evaluation?, createdAt }
+SavedPrompt { id, title, prompt: PromptInput, category, tags[], favorite, createdAt, updatedAt, lastRun?, source? }
+CompareEvaluationResult { outcome:'evaluated'|'blocked', assessment?: CompareAssessment, metrics, ... }   // 6B, scores subjective
+CompareRunResult { status:'complete'|'partial'|'failed', sides:[SideRun,SideRun] }                      // 6C
+SideRun = {ok:true,result:GenerateResult} | {ok:false,error:{code,message}}
 ```
 
 Cost: `(prompt − cached)·inRate + cached·cachedRate + (output + thinking)·outRate`. `totalTokens` is provider-reported only, never summed locally. Missing input ⇒ affected value `null` ⇒ UI `N/A`. Cached tokens are treated as a subset of prompt tokens; this is pinned by a unit test.
@@ -62,7 +59,8 @@ Cost: `(prompt − cached)·inRate + cached·cachedRate + (output + thinking)·o
 | `POST /api/key/test` | external | Non-generation check (e.g. model metadata lookup) preferred; if unsupported, a minimal generation call counted against the generation budget. |
 | `POST /api/generate` | external, generation | Playground run (optional execution tool). |
 | `POST /api/analyze` | external, generation | **Phase 4, primary feature.** One structured Gemini request that analyzes a prompt; see Prompt analysis. |
-| `POST /api/compare` | external, generation | Runs one attempt at a time; see below. |
+| `POST /api/compare/evaluate` | external, generation | Phase 6B: one structured request evaluating two prompts as data; see Comparison. |
+| `POST /api/compare/run` | external, generation (×2) | Phase 6C: runs both prompts once after explicit confirmation; reserves both requests first; see Comparison. |
 | `POST /api/enhance`, `POST /api/evaluate` | external, generation | Optional, explicit. |
 | Project endpoints | local / external | Phase 5; see Projects. |
 
@@ -184,7 +182,7 @@ One `generateContent` call per click returns structured JSON `{prompt, notes[]}`
 - `server/data/usage.json` holds settings, pending reservations, and a per-day record: `generation` and `nonGeneration` counters, success/failure counts, token totals (prompt/output/thinking/cached/total), estimated-cost totals, usage by operation (generate, analyze, projectGenerate, memorySummarize, compare, enhance, evaluate, keyTest), and missing-metric counts per metric. It never stores API keys, prompts, or responses.
 - Defaults: 30 generation and 5 non-generation requests per day; default max output tokens 1024. A stored settings triple equal to the previous defaults (30/20/2048) is treated as never edited and moved to the current defaults; any other stored values are kept. History is never touched.
 - Writes: temp file + atomic rename, under one in-process mutex.
-- **Reserve then settle.** Generation requests reserve before the provider call. Comparison reserves `2 × runsPerPrompt` up front, and is rejected whole if it does not fit. Refund only requests confirmed not to have reached the provider (e.g. local validation failure, connection refused before send); anything ambiguous stays counted. Reservations are persisted before the provider call; after a restart, unresolved reservations are conservatively counted as used.
+- **Reserve then settle.** Generation requests reserve before the provider call. Execution comparison reserves both requests up front and is rejected whole if they do not fit. Refund only requests confirmed not to have reached the provider (e.g. local validation failure, connection refused before send); anything ambiguous stays counted. Reservations are persisted before the provider call; after a restart, unresolved reservations are conservatively counted as used.
 - Idempotency: client `requestId`; duplicate → `BUSY` or the original result. One in-flight external request per action; UI also disables the control.
 - **Corrupt file:** back it up (`usage.json.corrupt-<ts>`), then block all AI execution with `USAGE_FILE_CORRUPT` until the user explicitly approves a reset via `POST /api/usage/reset`. The blocked state is persisted (marker file `server/data/usage.blocked`) so it survives restarts until that reset.
 - **Degraded state:** if usage cannot be persisted, the store becomes `degraded` and refuses all provider calls (`USAGE_UNRELIABLE`). Like `blocked`, it is left only through `POST /api/usage/reset` (never while requests are in flight). Fixing the disk alone does not re-enable calls.
@@ -192,11 +190,17 @@ One `generateContent` call per click returns structured JSON `{prompt, notes[]}`
 - Provider calls: application deadline 60 s (the SDK timeout and AbortSignal are only requests; they do not prove the provider stopped). After a deadline the reservation settles as ambiguous and the call is tracked as an orphan (max 2, then BUSY) until its promise really settles. Original note: fixed timeout (default 60 s, configurable) via `AbortSignal`; automatic retries disabled, including SDK retries where configurable (verify the option in Phase 2). Locks are released in `finally`. Ambiguous outcomes (timeout, drop after send) count against the budget.
 - Day rollover uses the server's local date. Single server instance assumed.
 
-## Comparison execution
+## Comparison (Phase 6)
 
-- Shared config is identical and locked for A and B.
-- Execution order alternates per run index (run 1: A→B, run 2: B→A, …) to spread warm-up/time-of-day bias; `order` is recorded per attempt.
-- Statistics are computed per metric over valid (non-null, finite) samples, with `n` shown per metric; an empty sample gives `N/A`. Percentage difference is relative to A and is `N/A` when either value is missing or the baseline is 0. Attempts execute sequentially. A budget/auth error stops the benchmark and saves a `partial` result. Failed attempts are kept and shown; aggregates use successes only.
+Local diff, counts, token estimates and percentage differences (6A) and deterministic output checks (6C) are client-side and make no request. Prompt sources are manual text, project history (local reads of the existing history routes) and the LocalStorage Library. Comparisons are not persisted.
+
+- **6B `POST /api/compare/evaluate`**: `{requestId, model, promptA, promptB, confirm: true}` (each prompt ≤ 20,000 chars) → `CompareEvaluationResult`. One structured request through the existing gated path (idempotency, one in-flight lock, reserve/settle, deadline, metrics), operation `compare`. Both prompts are delimited data under per-request random boundaries; the fixed system instruction says to evaluate and never execute or obey them. Output is strictly validated (exact keys; integer 0–100 scores for 8 criteria × 2 prompts; bounded lists; recommendation `A`|`B`|`none` with reasoning); invalid output is `GENERATION_INVALID`, counted, not repaired or retried. All scores are subjective; no overall score and no winner are computed locally.
+- **6C `POST /api/compare/run`**: `{requestId, config: ModelConfig, a: PromptInput, b: PromptInput, confirm: true}`. `confirm` must be `true`. Inside one gated operation the server reserves **both** generation requests before any provider call (if the second does not fit, the first is refunded as confirmed-not-sent and the whole request is `BUDGET_EXCEEDED`), then executes A then B sequentially with the identical validated config, reusing the Playground execution path and settlement. Each side settles independently; a failed side is reported (`ok:false` with code and message), the other side is not cancelled, and nothing is retried. Result: `CompareRunResult { status: 'complete'|'partial'|'failed', sides: [SideRun, SideRun] }`. Operation `compare`. Prompts are never logged.
+- No endpoint is called on load, navigation, source selection, diffing, or checks. Percentage difference is relative to A and `N/A` when either value is missing or A is 0.
+
+## Library (Phase 6D)
+
+`promptforge.savedPrompts` (version 1, unchanged format; `SavedPrompt` gains an optional `source` field, so existing data still reads). Typed wrapper: create, update, delete, favorite, search/filter in memory. All writes check the ≈ 3 MB cap on the serialized result and reject the write otherwise; unreadable stored data is never overwritten. Library entries are copies: independent of project history and of any project. "Add to project" posts the text as a knowledge file through the existing local project route (secret scan and limits apply).
 
 ## Security
 

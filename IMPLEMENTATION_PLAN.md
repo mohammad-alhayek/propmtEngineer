@@ -18,7 +18,10 @@ Requirements: [PRD.md](PRD.md). Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 | 5B Knowledge files and mandatory instructions | completed and approved |
 | 5C Context-aware prompt generation | completed and approved (manual smoke test passed) |
 | 5D Persistent project memory with approval and recovery | completed and approved (manual smoke test passed) |
-| 6 Prompt Comparison and Library | not started |
+| 6A Local prompt comparison | completed (manual smoke test passed) |
+| 6B AI prompt comparison | completed with mocked tests; real-Gemini smoke test pending |
+| 6C Optional execution comparison | completed with mocked tests; real-Gemini smoke test pending |
+| 6D Global prompt library | completed with mocked tests; manual verification pending |
 | 7 Final polish, hardening, project export/import and backup recovery, Analyzer optimization-quality improvements | not started |
 
 **Product goal (revised again):** PromptForge is a Project-Aware Prompt Engineering Studio. The Analyzer and Playground remain as built. See [PRD.md](PRD.md).
@@ -110,10 +113,24 @@ Memory read/versions/apply/restore routes; `memory/summarize` route with strict 
 - memory included in the next 5C generation is the approved current version only (never a pending proposal);
 - reports and memory are never logged; zero provider calls except Summarize.
 
-## Phase 6 — Prompt Comparison and Library
-Comparison: Quick (default) and Benchmark (1/3/5), locked shared config, alternating A/B order, multi-attempt model, partial/failed handling, aggregates (min/median/avg/max), optional evaluation, save/reopen. Library: CRUD, categories, tags, favorites, search/filter, reuse, 20-run cap, 3 MB guard (builds on the Phase 3 saved-prompt storage).
-**Accept (Comparison):** planned request count shown and benchmarking requires confirmation; A and B config identical; order alternates and is recorded; reserve `2 × runsPerPrompt` up front and reject if it doesn't fit; mid-run failure saves `partial`; aggregates use valid samples per metric, with N/A for empty samples and for percentage differences against a missing or zero baseline; local deterministic validation makes no call; AI evaluation is a separate click and labelled subjective; reopening makes no call.
-**Accept (Library):** persistence across reload; favorites filter; oldest standalone runs evicted first (run 21, size cap); saved prompts and comparisons never auto-deleted; if storage remains full the save is rejected with a clear message; copy works; viewing saved runs makes no call.
+## Phase 6 — Prompt Comparison and Global Library
+Projects stay the primary workflow. Design: ARCHITECTURE.md → Comparison, Library. Common: no Gemini request on load/navigation/local operations; mocked tests only; no new dependencies; Phases 0–5 unchanged.
+
+### 6A — Local comparison
+Two sides with sources (manual, project history, Library); line diff, characters/lines/words, ≈ approx. tokens, percentage differences.
+**Accept:** works with zero requests; N/A when A is 0 or a side is empty; identical text reports no differences; copy states shorter is not better; sources load via local reads only.
+
+### 6B — AI comparison
+`POST /api/compare/evaluate`, strict validator, subjective-labelled results.
+**Accept:** exactly one provider request per click; prompts sent as delimited data, hostile text ("ignore instructions", fake JSON/boundaries) cannot alter schema or system rules; neither prompt is executed; extra/missing keys, out-of-range scores, bad verdicts are `GENERATION_INVALID` (counted, not retried); `none` verdict supported; no local winner; budget/lock/idempotency/blocked handling as Phase 4; UI labels scores subjective and never mixes estimates with provider usage.
+
+### 6C — Execution comparison
+`POST /api/compare/run`, explicit confirmation, local deterministic checks.
+**Accept:** `confirm` required (else no call, no reservation); both requests reserved first, and `BUDGET_EXCEEDED` (nothing sent, first reservation refunded) when only one fits; both calls use identical config; one side failing yields `partial` with the other result kept and no retry; metrics per side with N/A for missing; no winner from speed/cost; one in-flight lock; checks (contains/excludes/max length/valid JSON) run locally.
+
+### 6D — Global Library
+Create/edit/delete/search/category/tag/favorite, save-from-anywhere, reuse, add-to-project.
+**Accept:** existing saved prompts and Playground saves still load; persistence across reload; edits and deletes (with confirmation); search/filter/favorites; copy; save from Projects, Analyzer, Playground and Comparison; "add to project" creates a knowledge file in the chosen project (limits and secret scan apply); library entries unaffected by project history deletion; a write over the ≈ 3 MB cap is rejected with nothing changed; unreadable stored data is never overwritten; viewing makes no request.
 
 ## Phase 7 — Final polish, hardening, export/backup, optimization quality
 Home (projects-first intro, connection status, usage summary, recent projects/analyses), responsive pass, empty/error states, accessibility check, README, docs sync.
@@ -128,7 +145,14 @@ Home (projects-first intro, connection status, usage summary, recent projects/an
 ## Phase 5 completion record
 **Status: completed and approved.** Automated tests are mocked. Manual real-key smoke tests by the user passed: project creation and instructions; context-aware prompt generation; Markdown knowledge integration; manual memory editing; AI memory summarization and approval; context continuity across tasks; project data persistence after a server restart.
 
+## Phase 6 completion record
+**Status: closed.** Verification: all 470 automated tests passed (320 server, 150 client; Gemini mocked), plus lint, typecheck and build. Manual: the Local Comparison (6A) smoke test passed. **Still pending:** real-Gemini smoke tests for AI Comparison (6B) and Execution Comparison (6C), and manual verification of the Library (6D). These are not claimed as done.
+
 ## Open items
+- **Unresolved, Phase 7 (reliability):** the intermittent client Vitest matcher failure (see Phase 5 record) recurred during Phase 6: on the first client run after source changes, many tests failed with `Invalid Chai property` and then passed on rerun with no change.
+- **Unresolved, Phase 7 (reliability):** a one-off `ECONNRESET` in the server oversize-body test for `POST /api/compare/run` (the server rejects a >512 KB body before reading it, so the test client's write can be reset). It passed on the next three runs. Make the test tolerant or have the server drain the body.
+- **Known limitation, Phase 7:** Comparison loads only the user prompt from the Library and project history; a Library entry's system prompt is not loaded (a note says so), and execution comparison uses one optional system prompt shared by both sides. Support per-side system prompts.
+- **Pending verification:** 6B/6C real-Gemini smoke tests; 6D Library manual check.
 - **Unresolved, Phase 7 (reliability):** the client Vitest suite failed intermittently with `Invalid Chai property: toBeInTheDocument/toHaveAttribute` (jest-dom matchers not registered) in several consecutive runs, then passed with no code change. Cause not found (suspected stale Vitest/Vite cache). Investigate and make the test run deterministic.
 - **Known minor issue (Phase 7):** AI memory summarization occasionally omits minor details from the report. The user reviews every proposal before approval, so memory is never changed silently; improve the summarization instruction and review UX.
 - **To verify (Phase 7):** history deletion and recovery of capacity (delete entries at the 100-entry limit, then confirm generation resumes) were covered by mocked tests but not by manual smoke testing.

@@ -41,8 +41,9 @@ export const NAV_ITEMS: NavItem[] = [
     to: '/comparison',
     label: 'Comparison',
     icon: 'comparison',
-    summary: 'Compare two prompts side by side under identical settings.',
+    summary: 'Compare two prompts: local diff, AI evaluation, or an optional run of both.',
     phase: 6,
+    available: true,
   },
   {
     to: '/library',
@@ -50,5 +51,6 @@ export const NAV_ITEMS: NavItem[] = [
     icon: 'library',
     summary: 'Save, organize, search, and reuse your prompts.',
     phase: 6,
+    available: true,
   },
 ];
