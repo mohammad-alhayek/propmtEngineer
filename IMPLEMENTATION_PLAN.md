@@ -11,7 +11,14 @@ Requirements: [PRD.md](PRD.md). Design: [ARCHITECTURE.md](ARCHITECTURE.md).
 |---|---|
 | 0 Documentation | completed |
 | 1 Scaffold and shell | completed and approved |
-| 2–7 | not started |
+| 2 Secure backend core | completed and approved |
+| 3 API Settings and Playground (optional execution tool) | implemented; manual smoke test passed with gemini-3.1-flash-lite; awaiting approval and commit |
+| 4 Prompt Analyzer and Scoring | not started |
+| 5 Structured Prompt Builder and advanced optimization | not started |
+| 6 Prompt Comparison and Library | not started |
+| 7 Final polish and hardening | not started |
+
+**Product goal (revised):** PromptForge is an AI Prompt Analyzer and Optimizer; the Playground is an optional execution and testing tool. See [PRD.md](PRD.md).
 
 ## Phase 0 — Documentation
 Deliver PRD, ARCHITECTURE, IMPLEMENTATION_PLAN, CLAUDE.md; rename branch to `main`.
@@ -38,23 +45,25 @@ Security middleware, `PromptInput` and thinking union validation, sanitized logg
 - refund only for requests confirmed not sent.
 
 ## Phase 3 — API Settings and Playground
+**Status: implemented with mocked tests. Manual smoke test (user): connection test OK; generation with gemini-3.1-flash-lite succeeded (1482 ms, 28 input / 149 output / 177 total tokens; thinking and cached counts absent and shown as N/A). Earlier timeouts with gemini-3.8-flash and low thinking remain unexplained; no application defect was found.**
 Modal (key, connection test, budgets), model config incl. thinking, response view, metrics panel.
 **Accept:** end-to-end with mocks; system and user prompts sent separately; a result can be saved to a saved prompt; N/A and "Estimated" labels correct; controls disabled while running; connection test uses the non-generation path when available; no external calls on load/navigation; one manual real-key smoke test by the user.
 
-## Phase 4 — Prompt Library
-CRUD, categories, tags, favorites, search/filter, reuse, 20-run cap, 3 MB guard.
-**Accept:** persistence across reload; favorites filter; oldest standalone runs evicted first (run 21, size cap); saved prompts and comparisons never auto-deleted; if storage remains full the save is rejected with a clear message; copy works; viewing saved runs makes no call.
+## Phase 4 — Prompt Analyzer and Scoring (primary feature)
+Analyzer page; `POST /api/analyze` (one structured Gemini request per analysis); hand-written validator for the model's JSON; documented rubric and local overall score; strengths, weaknesses, missing requirements, recommendations; optimized prompt; local approximate token estimates; analysis metrics (usage, latency, estimated cost); copy/send optimized prompt to the Playground.
+**Accept (mocked tests):** exactly one provider request per analysis and none on load/navigation; the submitted prompt is sent as delimited data and a prompt containing instructions ("ignore previous instructions", fake JSON) cannot change the schema, scores or behavior; invalid or partial model output is rejected or shown as failed without invented values; overall score is computed locally from the six sub-scores; scores labelled subjective, token estimates labelled "≈ approx." and never mixed with provider-reported usage; N/A for missing usage; cost labelled Estimated; budgets, deadline, idempotency and blocked-response handling as in Phase 2; optimized prompt shown with an intent-preservation note; controls disabled while running.
 
-## Phase 5 — Prompt Builder
-Structured fields (incl. requirements), live preview, approximate token estimate, save, optional Enhance.
-**Accept:** preview is network-free; estimate labelled approximate; Enhance only on click and counts against the generation budget; saved prompt reopens with fields intact; copy and send to Playground/Comparison work.
+## Phase 5 — Structured Prompt Builder and advanced optimization
+Structured fields (incl. requirements), live preview, approximate token estimate, advanced optimization (builds on the analyzer), save, copy and send to Analyzer/Playground.
+**Accept:** preview is network-free; estimate labelled approximate; any AI step only on click and counted against the generation budget; saved prompt reopens with fields intact.
 
-## Phase 6 — Prompt Comparison
-Quick (default) and Benchmark (1/3/5), locked shared config, alternating A/B order, multi-attempt model, partial/failed handling, aggregates (min/median/avg/max), optional evaluation, save/reopen.
-**Accept:** planned request count shown and benchmarking requires confirmation; A and B config identical; order alternates and is recorded; reserve `2 × runsPerPrompt` up front and reject if it doesn't fit; mid-run failure saves `partial`; aggregates use valid samples per metric, with N/A for empty samples and for percentage differences against a missing or zero baseline; local deterministic validation makes no call; AI evaluation is a separate click and labelled subjective; reopening makes no call.
+## Phase 6 — Prompt Comparison and Library
+Comparison: Quick (default) and Benchmark (1/3/5), locked shared config, alternating A/B order, multi-attempt model, partial/failed handling, aggregates (min/median/avg/max), optional evaluation, save/reopen. Library: CRUD, categories, tags, favorites, search/filter, reuse, 20-run cap, 3 MB guard (builds on the Phase 3 saved-prompt storage).
+**Accept (Comparison):** planned request count shown and benchmarking requires confirmation; A and B config identical; order alternates and is recorded; reserve `2 × runsPerPrompt` up front and reject if it doesn't fit; mid-run failure saves `partial`; aggregates use valid samples per metric, with N/A for empty samples and for percentage differences against a missing or zero baseline; local deterministic validation makes no call; AI evaluation is a separate click and labelled subjective; reopening makes no call.
+**Accept (Library):** persistence across reload; favorites filter; oldest standalone runs evicted first (run 21, size cap); saved prompts and comparisons never auto-deleted; if storage remains full the save is rejected with a clear message; copy works; viewing saved runs makes no call.
 
-## Phase 7 — Home, polish, hardening
-Home (connection status, usage summary, recent prompts), responsive pass, empty/error states, accessibility check, README, docs sync.
+## Phase 7 — Final polish and hardening
+Home (analyzer-first intro, connection status, usage summary, recent analyses/prompts), responsive pass, empty/error states, accessibility check, README, docs sync.
 **Accept:** tests, lint, typecheck, and production build all pass; guard tests pass; layouts work phone→desktop; security checklist signed off (loopback, Host/Origin, logging, key handling); documentation consistent with behavior.
 
 ## Deferred review findings (from the Phase 1 review)

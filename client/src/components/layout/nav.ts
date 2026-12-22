@@ -7,6 +7,8 @@ export interface NavItem {
   summary: string;
   /** Implementation phase in which the page becomes functional. Absent for Home. */
   phase?: number;
+  /** True once the page is functional in the current build. */
+  available?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -24,6 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: 'playground',
     summary: 'Run a prompt and inspect the response and metrics.',
     phase: 3,
+    available: true,
   },
   {
     to: '/comparison',
@@ -37,6 +40,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Library',
     icon: 'library',
     summary: 'Save, organize, search, and reuse your prompts.',
-    phase: 4,
+    phase: 6,
   },
 ];

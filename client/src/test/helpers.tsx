@@ -2,8 +2,11 @@ import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { currentMockApi, installMockApi } from './mockApi';
 
 export function renderApp(path = '/') {
+  // Every app render talks to an in-memory stand-in for the backend, never the network.
+  if (!currentMockApi()) installMockApi();
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AppRoutes />

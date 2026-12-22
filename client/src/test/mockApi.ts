@@ -1,0 +1,85 @@
+import { vi } from 'vitest';
+import type { ApiResult, GenerateRequest, GenerateResult, ModelsInfo, UsageSummary } from '@promptforge/shared';
+
+export interface Call {
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+export const MODELS: ModelsInfo = {
+  lastVerified: '2026-12-21',
+  pricingNote: 'Estimated',
+  models: [
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', status: 'stable', outputTokenLimit: 65536, recommended: true, samplingIgnored: true, thinking: { supported: true, levels: ['low', 'medium', 'high'], canDisable: false }, pricing: [] },
+    { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', status: 'stable', outputTokenLimit: 65536, recommended: true, samplingIgnored: null, thinking: { supported: true, levels: null, canDisable: false }, pricing: [] },
+  ],
+};
+
+const counters = () => ({ requests: 0, success: 0, failure: 0, blocked: 0, ambiguous: 0, unresolved: 0 });
+export function makeUsage(over: Partial<UsageSummary> = {}): UsageSummary {
+  return {
+    state: 'ok',
+    settings: { generationBudget: 30, nonGenerationBudget: 5, defaultMaxOutputTokens: 1024 },
+    today: {
+      date: '2026-12-21', generation: counters(), nonGeneration: counters(),
+      tokens: { prompt: 0, output: 0, thinking: 0, cached: 0, total: 0 }, estimatedCostUsd: 0,
+      missingMetrics: { prompt: 0, output: 0, thinking: 0, cached: 0, total: 0, cost: 0 }, byOperation: {},
+    },
+    remaining: { generation: 30, nonGeneration: 5 }, inFlight: 0, orphans: 0, history: [], costIsEstimate: true,
+    ...over,
+  };
+}
+
+export const okResult = (over: Partial<GenerateResult> = {}): GenerateResult => ({
+  requestId: 'r', outcome: 'completed', responseText: 'Hello from the mock', finishReason: 'STOP', blockReason: null,
+  metrics: { latencyMs: 812, promptTokens: 12, outputTokens: 34, thinkingTokens: 5, cachedTokens: 0, totalTokens: 51, estimatedCostUsd: 0.000123, costIsEstimate: true },
+  appliedConfig: { model: 'gemini-3.1-flash-lite', temperature: 1, topP: 0.95, maxOutputTokens: 1024, thinking: { mode: 'off' } },
+  replayed: false, ...over,
+});
+
+let active: MockApi | null = null;
+export const currentMockApi = () => active;
+export function uninstallMockApi() {
+  active = null;
+  vi.unstubAllGlobals();
+}
+
+const EXTERNAL = new Set(['POST /api/generate', 'POST /api/key/test']);
+
+// In-memory stand-in for the local backend. Gemini is never contacted: this replaces fetch.
+export function installMockApi(init: { key?: boolean; usage?: UsageSummary } = {}) {
+  const s = {
+    key: init.key ?? false,
+    usage: init.usage ?? makeUsage(),
+    calls: [] as Call[],
+    generate: (...args: [GenerateRequest]): Promise<ApiResult<GenerateResult>> => (void args, Promise.resolve({ ok: true, data: okResult() })),
+    testKey: (): Promise<ApiResult<{ reachable: true; model: string }>> => Promise.resolve({ ok: true, data: { reachable: true, model: 'gemini-3.8-flash' } }),
+    unreachable: false,
+    externalCalls: () => s.calls.filter((c) => EXTERNAL.has(`${c.method} ${c.path}`)),
+  };
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    s.calls.push({ method, path, headers: (init?.headers ?? {}) as Record<string, string>, body });
+    if (s.unreachable) throw new TypeError('Failed to fetch');
+    const reply = (r: unknown) => new Response(JSON.stringify(r), { headers: { 'content-type': 'application/json' } });
+    const ok = (data: unknown) => reply({ ok: true, data });
+    switch (`${method} ${path}`) {
+      case 'GET /api/key/status': return ok({ configured: s.key });
+      case 'GET /api/models': return ok(MODELS);
+      case 'GET /api/usage': return ok(s.usage);
+      case 'PUT /api/key': s.key = true; return ok({ configured: true });
+      case 'DELETE /api/key': s.key = false; return ok({ configured: false });
+      case 'POST /api/key/test': { const r = await s.testKey(); if (r.ok) s.usage.remaining.nonGeneration--; return reply(r); }
+      case 'POST /api/generate': { const r = await s.generate(body as GenerateRequest); if (r.ok || r.error.code !== 'INVALID_INPUT') s.usage.remaining.generation--; return reply(r); }
+      case 'PUT /api/usage/settings': s.usage = { ...s.usage, settings: { ...s.usage.settings, ...body } }; return ok(s.usage);
+      case 'POST /api/usage/reset': s.usage = makeUsage(); return ok(s.usage);
+      default: return reply({ ok: false, error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    }
+  });
+  active = s;
+  return s;
+}
+export type MockApi = ReturnType<typeof installMockApi>;

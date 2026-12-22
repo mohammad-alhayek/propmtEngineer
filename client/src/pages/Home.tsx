@@ -18,7 +18,7 @@ const PRINCIPLES = [
     'Output limits and a daily request budget keep usage small. The budget counts requests; it is not a spending limit.',
   ],
   ['Local first', 'Prompt assembly, search, and previews run in your browser.'],
-  ['Bring your own key', 'Your Gemini key will be kept in backend memory and never saved to disk.'],
+  ['Bring your own key', 'Your Gemini key is kept in backend memory and never saved to disk.'],
   ['Single user, local only', 'No accounts, no database, no cloud deployment.'],
 ] as const;
 
@@ -35,7 +35,7 @@ export default function Home() {
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-zinc-300">
           A local workspace for creating, running, comparing, and saving prompts against Gemini.
-          Once built, each run will report measured latency, provider-reported token counts, and
+          Each Playground run reports measured latency, provider-reported token counts, and
           estimated cost, under a daily request budget (a count of requests, not a spending limit).
         </p>
         <div
@@ -44,8 +44,8 @@ export default function Home() {
         >
           <Badge tone="accent">Early build</Badge>
           <span>
-            Only the app shell and navigation exist so far. Prompts cannot be run yet, and nothing
-            contacts Gemini.
+            The Playground and API Settings work. The Builder, Comparison and Library are not built yet.
+            Gemini is contacted only when you press Run or Test connection.
           </span>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
@@ -71,7 +71,7 @@ export default function Home() {
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent-soft">
                   <Icon name={item.icon} />
                 </span>
-                <Badge>Planned · Phase {item.phase}</Badge>
+                {item.available ? <Badge tone="good">Available</Badge> : <Badge>Planned · Phase {item.phase}</Badge>}
               </span>
               <span className="block font-medium text-white">{item.label}</span>
               <span className="mt-1 block text-sm text-zinc-400">{item.summary}</span>

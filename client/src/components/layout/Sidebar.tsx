@@ -3,6 +3,7 @@ import { APP_NAME } from '@promptforge/shared';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { useApi } from '../../context/ApiContext';
 import { NAV_ITEMS } from './nav';
 
 export function Sidebar({
@@ -12,6 +13,21 @@ export function Sidebar({
   onNavigate: () => void;
   onOpenSettings: () => void;
 }) {
+  const { keyConfigured, serverReachable, lastTest, usage } = useApi();
+  const status =
+    serverReachable === false
+      ? (<Badge tone="bad">Server unreachable</Badge>)
+      : usage && usage.state !== 'ok'
+        ? (<Badge tone="bad">Usage blocked</Badge>)
+        : keyConfigured === null
+          ? (<Badge>Checking…</Badge>)
+          : !keyConfigured
+            ? (<Badge>No key</Badge>)
+            : lastTest?.ok
+              ? (<Badge tone="good">Connected</Badge>)
+              : lastTest
+                ? (<Badge tone="warn">Test failed</Badge>)
+                : (<Badge tone="warn">Key set · not verified</Badge>);
   return (
     <div className="flex h-full flex-col gap-6 p-4">
       <div className="flex items-center gap-2.5 px-2 pt-1">
@@ -54,11 +70,10 @@ export function Sidebar({
           <span className="text-xs font-medium uppercase tracking-wide text-zinc-400">
             Gemini API
           </span>
-          {/* Static placeholder, not a real status. Replaced by live status in Phase 3. */}
-          <Badge>Not available yet</Badge>
+          {status}
         </div>
         <p className="mb-3 text-xs leading-relaxed text-zinc-400">
-          Key entry and connection status arrive in Phase 3.
+          Your key stays in server memory. A connection is only tested when you ask.
         </p>
         <Button variant="secondary" size="sm" className="w-full" onClick={onOpenSettings}>
           <Icon name="key" className="h-4 w-4" />

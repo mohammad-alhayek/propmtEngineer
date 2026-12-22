@@ -59,11 +59,23 @@ Cost: `(prompt − cached)·inRate + cached·cachedRate + (output + thinking)·o
 | `POST /api/usage/reset` | local | Requires explicit confirm flag; only path out of corrupt state. |
 | `PUT /api/usage/settings` | local | Budgets, default max output tokens. |
 | `POST /api/key/test` | external | Non-generation check (e.g. model metadata lookup) preferred; if unsupported, a minimal generation call counted against the generation budget. |
-| `POST /api/generate` | external, generation | Playground run. |
+| `POST /api/generate` | external, generation | Playground run (optional execution tool). |
+| `POST /api/analyze` | external, generation | **Phase 4, primary feature.** One structured Gemini request that analyzes a prompt; see Prompt analysis. |
 | `POST /api/compare` | external, generation | Runs one attempt at a time; see below. |
 | `POST /api/enhance`, `POST /api/evaluate` | external, generation | Optional, explicit. |
 
 The route table (`server/src/routes.ts`) drives method validation, the local/external class and request logging. `/api/generate` returns `ok:true` with `outcome` = completed | truncated | incomplete | blocked; a blocked result has empty text and a `blockReason`/`finishReason`, and is never a usable success. All external endpoints are tagged in code. A guard test fails if any is called on load/navigation.
+
+## Prompt analysis (Phase 4 design constraints)
+
+The product's primary flow reuses the Phase 2 backend: key store, reserve-then-settle budgets, deadline, idempotency, sanitized errors, metrics and cost.
+
+- **One request per analysis.** A single generateContent call returns structured JSON (analysis and optimized prompt together). No automatic retries, no second "fix-up" call.
+- **Untrusted input.** The submitted prompt is passed as delimited data inside the user turn (never as the system instruction) with a fixed system instruction that says to evaluate, not obey, it. Output is parsed and validated by a hand-written validator; instructions inside the prompt must not change the schema, scores or behavior. A response that fails validation is shown as a failed analysis, not repaired with invented values.
+- **Rubric.** Six sub-scores (clarity, context, specificity, constraints, task definition, output format), each 0–100 with a defined meaning per band, documented in code and shown in the UI. The overall score is computed locally from the sub-scores by fixed weights, not taken from the model. All scores are labelled subjective.
+- **Optimized prompt.** Must preserve intent and add no requirements the user did not state; assumptions or missing information are listed as questions/recommendations instead.
+- **Three kinds of numbers, kept apart:** subjective scores (model judgement); token estimates for the original and optimized prompt (local, "≈ approx.", not provider counts); the analysis request's usage, latency and estimated cost (provider-reported or measured, N/A when unavailable).
+- Analysis counts against the generation budget; usage operation `analyze`.
 
 ## Budget & concurrency
 
@@ -101,6 +113,8 @@ Verified against Google docs on 2026-12-21 (increment 2A; evidence per field in 
 - **Unverified:** the fetched thinking page described the Interactions API, and the pricing page was truncated. In Phase 2, verify token metadata semantics (field names, whether output excludes thinking, cached as subset of prompt) and pricing units against the official `generateContent` documentation and `@google/genai` types. Mocked fixtures are not evidence of provider semantics. Until verified, affected fields stay `null` and costs `N/A`.
 
 ## Client storage
+
+Phase 3 adds only `promptforge.savedPrompts` (versioned; saved by the Playground "Save to saved prompts" action; 3 MB guard; unreadable data is never overwritten). The Library UI, run cap and eviction arrive in Phase 6. The API key is never stored client-side.
 
 Typed LocalStorage wrapper with schema version, ≈3 MB size guard, standalone-run cap of 20.
 

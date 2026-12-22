@@ -191,3 +191,26 @@ export interface UsageSummary {
 export interface UsageResetRequest {
   confirm: true;
 }
+
+// ---- Saved prompts (client-side storage; Phase 3 saves a result, Phase 4 adds the Library UI) ----
+export interface RunResult {
+  id: string;
+  input: PromptInput;
+  config: ModelConfig;
+  responseText: string;
+  outcome: GenerationOutcome;
+  metrics: Metrics;
+  createdAt: string;
+}
+
+export interface SavedPrompt {
+  id: string;
+  title: string;
+  prompt: PromptInput;
+  category: string;
+  tags: string[];
+  favorite: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastRun?: RunResult;
+}

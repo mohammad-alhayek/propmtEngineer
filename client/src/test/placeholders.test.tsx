@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from './helpers';
 
@@ -17,36 +17,23 @@ describe('Home copy', () => {
     expect(screen.getAllByText(/estimated cost/i).length).toBeGreaterThan(0);
   });
 
-  it('states that this is an early build that cannot run prompts', () => {
+  it('states what works and what does not yet', () => {
     renderApp('/');
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent(/early build/i);
-    expect(note).toHaveTextContent(/cannot be run yet/i);
+    expect(note).toHaveTextContent(/Playground and API Settings work/);
+    expect(note).toHaveTextContent(/not built yet/i);
   });
 
-  it('marks every feature card as planned with its phase', () => {
+  it('marks the Playground available and the other cards as planned with their phase', () => {
     renderApp('/');
-    expect(screen.getAllByText(/Planned · Phase \d/)).toHaveLength(4);
+    expect(screen.getAllByText(/Planned · Phase \d/)).toHaveLength(3);
+    expect(screen.getAllByText('Available')).toHaveLength(1);
   });
 });
 
 describe('placeholders are explicit', () => {
-  it('labels the sidebar API status as unavailable, not as a real state', () => {
-    renderApp('/');
-    expect(screen.getByText('Not available yet')).toBeInTheDocument();
-    expect(screen.getByText(/arrive in Phase 3/)).toBeInTheDocument();
-  });
-
-  it('labels the API Settings dialog as a placeholder with no key input', () => {
-    renderApp('/');
-    fireEvent.click(screen.getByRole('button', { name: /API Settings/ }));
-    const dialog = screen.getByRole('dialog', { name: 'API Settings' });
-    expect(dialog).toHaveTextContent('Placeholder');
-    expect(dialog).toHaveTextContent(/No key can be entered yet/);
-    expect(dialog.querySelector('input')).toBeNull();
-  });
-
-  it.each(['/builder', '/playground', '/comparison', '/library'])(
+  it.each(['/builder', '/comparison', '/library'])(
     'marks %s as not built yet',
     (path) => {
       renderApp(path);
