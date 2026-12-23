@@ -1,6 +1,6 @@
 import { ApiError, GoogleGenAI, ThinkingLevel as SdkThinkingLevel } from '@google/genai';
 import type { HttpOptions } from '@google/genai';
-import type { ThinkingLevel } from '@promptforge/shared';
+import type { ProviderReason, ThinkingLevel } from '@promptforge/shared';
 import type { RawUsage } from './cost.js';
 
 // Gemini is the only provider; this interface exists so tests can substitute the transport,
@@ -41,17 +41,37 @@ export class ProviderFailure extends Error {
   constructor(
     readonly status: number | null,
     message: string,
+    readonly reason: ProviderReason = reasonForStatus(status),
   ) {
     super(message);
   }
 }
 
+function reasonForStatus(status: number | null): ProviderReason {
+  if (status === null) return 'network';
+  if (status === 401) return 'invalid_key';
+  if (status === 403) return 'permission';
+  if (status === 404) return 'model_unavailable';
+  if (status === 429) return 'rate_limited';
+  if (status >= 500) return 'unavailable';
+  return 'rejected';
+}
+
+// Gemini may report a bad key as HTTP 400 rather than 401. These markers come from observed
+// responses, not from the official error reference, so anything that does not match stays 'rejected'.
+// The raw text is only tested here; it is never forwarded, stored or logged.
+const BAD_KEY_400 = /API_KEY_INVALID|API key not valid|API key expired/i;
+
 export function sanitizeProviderError(e: unknown): ProviderFailure {
+  if (e instanceof ProviderFailure) return e;
   const status = e instanceof ApiError && typeof e.status === 'number' ? e.status : null;
   if (status === null) return new ProviderFailure(null, 'The provider request failed (network or transport error).');
-  if (status === 401 || status === 403) return new ProviderFailure(status, 'The provider rejected the API key or the request is not permitted.');
+  const keyRejected = 'The provider did not accept the API key.';
+  if (status === 401) return new ProviderFailure(status, keyRejected);
+  if (status === 403) return new ProviderFailure(status, 'The provider refused permission for this request with this API key.');
   if (status === 404) return new ProviderFailure(status, 'The provider does not know this model.');
   if (status === 429) return new ProviderFailure(status, 'The provider rate or quota limit was reached.');
+  if (status === 400 && e instanceof ApiError && BAD_KEY_400.test(e.message)) return new ProviderFailure(status, keyRejected, 'invalid_key');
   if (status === 400) return new ProviderFailure(status, 'The provider rejected the request as invalid.');
   if (status >= 500) return new ProviderFailure(status, 'The provider is temporarily unavailable.');
   return new ProviderFailure(status, `The provider returned status ${status}.`);
@@ -135,7 +155,11 @@ export function createGeminiGateway(opts: GeminiGatewayOptions): Gateway {
         throw new NotSentError('client construction failed');
       }
       try {
-        await ai.models.get({ model: p.model, config: { abortSignal: p.signal } });
+        const found = await ai.models.get({ model: p.model, config: { abortSignal: p.signal } });
+        // A 200 that is not a model record (proxy or captive-portal page) verifies nothing.
+        if (typeof found?.name !== 'string' || !found.name.startsWith('models/')) {
+          throw new ProviderFailure(null, 'The provider answered with something unexpected, so nothing was verified.', 'bad_response');
+        }
       } catch (e) {
         throw sanitizeProviderError(e);
       }

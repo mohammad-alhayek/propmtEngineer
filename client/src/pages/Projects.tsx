@@ -3,13 +3,42 @@ import { Link } from 'react-router';
 import { PROJECT_LIMITS } from '@promptforge/shared';
 import type { Project } from '@promptforge/shared';
 import { api } from '../api/client';
-import { ErrorCard, field, hint, type ApiError } from '../components/project/shared';
+import { ErrorCard, field, h2, hint, label, type ApiError } from '../components/project/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Icon } from '../components/ui/Icon';
 import { PageHeader } from '../components/ui/PageHeader';
+import { useI18n } from '../i18n';
+
+function ProjectCard({ project: p }: { project: Project }) {
+  const { t, formatDate } = useI18n();
+  const x = t.projects;
+  return (
+    <Link to={`/projects/${p.id}`} className="group flex h-full flex-col rounded-xl border border-line bg-panel p-5 shadow-sm transition-colors hover:border-accent">
+      <span className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-soft">
+          <Icon name="builder" />
+        </span>
+        <span className="min-w-0">
+          <span dir="auto" className="block break-words text-base font-semibold text-strong">{p.name}</span>
+          <span className="block text-xs text-subtle">{x.updated(formatDate(p.updatedAt))}</span>
+        </span>
+      </span>
+      <span className="mt-4 flex flex-wrap gap-2">
+        <Badge tone={p.instructionsSet ? 'good' : 'warn'}>{p.instructionsSet ? x.instructionsSet : x.instructionsMissing}</Badge>
+        <Badge>{x.knowledgeCount(p.knowledgeCount)}</Badge>
+        <Badge>{p.memoryVersion === 0 ? x.noMemory : x.memoryVersion(p.memoryVersion)}</Badge>
+        <Badge>{x.historyCount(p.historyCount)}</Badge>
+      </span>
+      <span className="mt-4 text-sm font-medium text-accent-soft group-hover:underline">{p.instructionsSet ? x.nextGenerate : x.nextInstructions}</span>
+    </Link>
+  );
+}
 
 export default function Projects() {
+  const { t } = useI18n();
+  const x = t.projects;
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [corrupt, setCorrupt] = useState<string[]>([]);
   const [name, setName] = useState('');
@@ -24,8 +53,8 @@ export default function Projects() {
     } else setError(r.error);
   }
   useEffect(() => {
-    const t = setTimeout(() => void load(), 0);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   async function onCreate(e: FormEvent) {
@@ -43,43 +72,60 @@ export default function Projects() {
 
   return (
     <>
-      <PageHeader
-        title="Projects"
-        description="A project holds your mandatory instructions, knowledge files and approved memory. PromptForge turns them and your current task into a context-aware prompt. Everything is stored as local files on this machine."
-        badge={<Badge tone="good">Available</Badge>}
-      />
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
-        <form noValidate onSubmit={onCreate} aria-label="New project">
-          <Card>
-            <label htmlFor="pj-name" className="mb-1 block text-sm font-medium text-zinc-200">New project name</label>
-            <input id="pj-name" className={field} value={name} maxLength={PROJECT_LIMITS.nameChars} onChange={(e) => setName(e.target.value)} disabled={busy} placeholder="e.g. Billing service" />
-            <p className={hint}>Up to {PROJECT_LIMITS.projects} projects. Creating a project never contacts Gemini.</p>
-            <div className="mt-3"><Button type="submit" disabled={busy || name.trim() === ''}>Create project</Button></div>
-          </Card>
-          {error && <div className="mt-4"><ErrorCard error={error} /></div>}
-        </form>
-        <div className="space-y-3" aria-live="polite">
-          {projects === null && !error && <Card><p className="text-sm text-zinc-300">Loading projects…</p></Card>}
-          {projects?.length === 0 && <Card className="border-dashed"><p className="text-sm text-zinc-300">No projects yet. Create one, then add instructions and knowledge.</p></Card>}
-          {projects?.map((p) => (
-            <Link key={p.id} to={`/projects/${p.id}`} className="block rounded-xl border border-line bg-panel/80 p-5 transition-colors hover:border-accent/50 hover:bg-panel-2">
-              <span className="block font-medium text-white">{p.name}</span>
-              <span className="mt-2 flex flex-wrap gap-2">
-                <Badge tone={p.instructionsSet ? 'good' : 'warn'}>{p.instructionsSet ? 'Instructions set' : 'Instructions missing'}</Badge>
-                <Badge>{p.knowledgeCount} knowledge file{p.knowledgeCount === 1 ? '' : 's'}</Badge>
-                <Badge>{p.memoryVersion === 0 ? 'No memory' : `Memory v${p.memoryVersion}`}</Badge>
-                <Badge>{p.historyCount} in history</Badge>
+      <PageHeader title={x.title} description={x.description} />
+
+      <form noValidate onSubmit={onCreate} aria-label={x.newForm}>
+        <Card>
+          <label htmlFor="pj-name" className={label}>{x.newName}</label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input id="pj-name" dir="auto" className={field} value={name} maxLength={PROJECT_LIMITS.nameChars} onChange={(e) => setName(e.target.value)} disabled={busy} placeholder={x.namePlaceholder} />
+            <Button type="submit" className="shrink-0" disabled={busy || name.trim() === ''}>{x.create}</Button>
+          </div>
+          <p className={hint}>{x.nameHint(PROJECT_LIMITS.projects)}</p>
+        </Card>
+      </form>
+      {error && <div className="mt-4"><ErrorCard error={error} /></div>}
+
+      <section className="mt-8" aria-labelledby="pj-list">
+        <h2 id="pj-list" className={h2}>{x.listHeading}</h2>
+        <div aria-live="polite">
+          {projects === null && !error && <Card><p className="text-sm text-muted">{x.loading}</p></Card>}
+          {projects?.length === 0 && (
+            <Card className="border-dashed py-8 text-center">
+              <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-accent/10 text-accent-soft">
+                <Icon name="builder" className="h-6 w-6" />
               </span>
-            </Link>
-          ))}
+              <p className="font-medium text-strong">{x.emptyTitle}</p>
+              <ol className="mx-auto mt-4 max-w-md list-inside list-decimal space-y-1.5 text-start text-sm text-muted">
+                {x.steps.map((s) => <li key={s}>{s}</li>)}
+              </ol>
+            </Card>
+          )}
+          <ul className="grid gap-4 md:grid-cols-2">
+            {projects?.map((p) => (
+              <li key={p.id}><ProjectCard project={p} /></li>
+            ))}
+          </ul>
           {corrupt.length > 0 && (
-            <Card role="alert" className="border-amber-400/30">
-              <Badge tone="warn">Unreadable project data</Badge>
-              <p className="mt-2 text-sm text-amber-200">{corrupt.length} project folder{corrupt.length === 1 ? ' is' : 's are'} unreadable and not shown. Nothing was changed or deleted; the files stay on disk under server/data/projects.</p>
+            <Card role="alert" className="mt-4 border-warning/40">
+              <Badge tone="warn">{x.corruptBadge}</Badge>
+              <p className="mt-2 text-sm text-warning">{x.corrupt(corrupt.length)}</p>
             </Card>
           )}
         </div>
-      </div>
+      </section>
+
+      <details className="mt-10 rounded-xl border border-line bg-panel p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-strong">{x.howHeading}</summary>
+        <dl className="mt-4 grid gap-5 sm:grid-cols-2">
+          {x.principles.map(([term, desc]) => (
+            <div key={term}>
+              <dt className="font-medium text-strong">{term}</dt>
+              <dd className="mt-1 text-sm text-subtle">{desc}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </>
   );
 }

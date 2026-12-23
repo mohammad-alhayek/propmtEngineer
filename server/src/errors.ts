@@ -1,4 +1,4 @@
-import type { ApiResult, ErrorCode } from '@promptforge/shared';
+import type { ApiResult, ErrorCode, ProviderReason } from '@promptforge/shared';
 
 export const HTTP_STATUS: Record<ErrorCode, number> = {
   BUDGET_EXCEEDED: 429,
@@ -30,12 +30,13 @@ export class AppError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    readonly reason?: ProviderReason,
   ) {
     super(message);
     this.name = 'AppError';
   }
 }
 
-export function fail(code: ErrorCode, message: string): ApiResult<never> {
-  return { ok: false, error: { code, message } };
+export function fail(code: ErrorCode, message: string, reason?: ProviderReason): ApiResult<never> {
+  return { ok: false, error: { code, message, ...(reason ? { reason } : {}) } };
 }

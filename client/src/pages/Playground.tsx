@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { LIMITS } from '@promptforge/shared';
 import type { GenerateResult, ModelConfig, PromptInput, ThinkingLevel } from '@promptforge/shared';
 import type { ClientErrorCode } from '../api/client';
@@ -8,15 +8,12 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
+import { ErrorCard } from '../components/project/shared';
+import { field, h2, hint, label } from '../components/ui/styles';
 import { useApi } from '../context/ApiContext';
-import { COUNTED, ERROR_TITLE } from '../lib/errors';
+import { useI18n, type Msg } from '../i18n';
+import { localize } from '../lib/errors';
 import { saveResultAsPrompt } from '../storage/savedPrompts';
-
-const field =
-  'w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 disabled:cursor-not-allowed disabled:opacity-50';
-const label = 'mb-1 block text-sm font-medium text-zinc-200';
-const hint = 'mt-1 text-xs leading-relaxed text-zinc-400';
-
 
 interface Snapshot {
   input: PromptInput;
@@ -24,37 +21,38 @@ interface Snapshot {
 }
 
 function OutcomeBanner({ r }: { r: GenerateResult }) {
+  const { t } = useI18n();
+  const x = t.playground;
+  const finish = r.finishReason ? t.common.finishReason(r.finishReason) : '';
   if (r.outcome === 'blocked') {
     return (
-      <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-4 text-sm text-red-200">
-        <Badge tone="bad">Blocked</Badge>
-        <p className="mt-2 font-medium">No response was generated.</p>
-        <p className="mt-1">
-          The provider blocked this request
-          {r.blockReason ? ` (prompt block reason: ${r.blockReason})` : ''}
-          {r.finishReason ? ` (finish reason: ${r.finishReason})` : ''}. It was still counted against your budget.
-        </p>
+      <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+        <Badge tone="bad">{t.common.blocked}</Badge>
+        <p className="mt-2 font-medium">{x.noResponse}</p>
+        <p className="mt-1">{x.blocked}{r.blockReason ? t.common.blockReason(r.blockReason) : ''}{finish}{x.stillCounted}</p>
       </div>
     );
   }
   if (r.outcome === 'truncated') {
     return (
-      <p role="status" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-        <Badge tone="warn">Truncated</Badge> The output token limit was reached, so the text below is partial. Raise “Max output tokens” to get more.
+      <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+        <Badge tone="warn">{x.truncatedBadge}</Badge> {x.truncated}
       </p>
     );
   }
   if (r.outcome === 'incomplete') {
     return (
-      <p role="status" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-        <Badge tone="warn">Incomplete</Badge> The provider ended the response early{r.finishReason ? ` (finish reason: ${r.finishReason})` : ''}. The text below may be partial.
+      <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+        <Badge tone="warn">{x.incompleteBadge}</Badge> {x.incomplete}{finish}{x.incompleteTail}
       </p>
     );
   }
-  return <Badge tone="good">Completed</Badge>;
+  return <Badge tone="good">{x.completed}</Badge>;
 }
 
 export default function Playground() {
+  const { t } = useI18n();
+  const x = t.playground;
   const api = useApi();
   const { models, usage } = api;
   const [modelId, setModelId] = useState<string | null>(null);
@@ -70,9 +68,9 @@ export default function Playground() {
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState<{ code: ClientErrorCode; message: string } | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{ text: Msg } | null>(null);
   const [saveTitle, setSaveTitle] = useState('');
-  const [saveNote, setSaveNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saveNote, setSaveNote] = useState<{ ok: boolean; text: Msg } | null>(null);
   const inFlight = useRef(false);
 
   const model = models?.models.find((m) => m.id === (modelId ?? models.models.find((x) => x.recommended)?.id ?? models.models[0]?.id));
@@ -82,34 +80,35 @@ export default function Playground() {
   const remaining = usage?.remaining.generation ?? 0;
 
   const blockReason = !models
-    ? 'Loading models…'
+    ? t.common.loadingModels
     : api.keyConfigured !== true
-      ? 'Set an API key in API Settings first.'
+      ? t.common.setKeyFirst
       : !usageOk
-        ? 'Usage tracking is blocked or unreliable. Open API Settings to resolve it.'
+        ? t.common.usageBlocked
         : remaining <= 0
-          ? 'The daily generation budget is used up.'
+          ? t.common.budgetUsedUp
           : user.trim() === ''
-            ? 'Enter a user prompt.'
+            ? x.needUser
             : null;
 
-  function validate(): { input: PromptInput; config: ModelConfig } | string {
-    if (!model) return 'No model selected.';
-    if (user.length > LIMITS.userPromptChars) return `User prompt is over ${LIMITS.userPromptChars.toLocaleString('en-US')} characters.`;
-    if (system.length > LIMITS.systemPromptChars) return `System prompt is over ${LIMITS.systemPromptChars.toLocaleString('en-US')} characters.`;
-    const t = Number(temperature);
+  function validate(): { input: PromptInput; config: ModelConfig } | Msg {
+    if (!model) return (m) => m.playground.noModel;
+    if (user.length > LIMITS.userPromptChars) return (m) => m.playground.userTooLong(LIMITS.userPromptChars.toLocaleString('en-US'));
+    if (system.length > LIMITS.systemPromptChars) return (m) => m.playground.systemTooLong(LIMITS.systemPromptChars.toLocaleString('en-US'));
+    const temp = Number(temperature);
     const p = Number(topP);
-    const m = Number(maxTokensValue);
-    if (temperature.trim() === '' || !Number.isFinite(t) || t < 0 || t > 2) return 'Temperature must be between 0 and 2.';
-    if (topP.trim() === '' || !Number.isFinite(p) || p < 0 || p > 1) return 'Top P must be between 0 and 1.';
-    if (!Number.isInteger(m) || m < 1 || m > model.outputTokenLimit) return `Max output tokens must be a whole number from 1 to ${model.outputTokenLimit.toLocaleString('en-US')}.`;
+    const max = Number(maxTokensValue);
+    const limit = model.outputTokenLimit;
+    if (temperature.trim() === '' || !Number.isFinite(temp) || temp < 0 || temp > 2) return (m) => m.playground.badTemperature;
+    if (topP.trim() === '' || !Number.isFinite(p) || p < 0 || p > 1) return (m) => m.playground.badTopP;
+    if (!Number.isInteger(max) || max < 1 || max > limit) return (m) => m.playground.badMax(limit.toLocaleString('en-US'));
     return {
       input: { userPrompt: user, ...(system.trim() ? { systemPrompt: system } : {}) },
       config: {
         model: model.id,
-        temperature: t,
+        temperature: temp,
         topP: p,
-        maxOutputTokens: m,
+        maxOutputTokens: max,
         thinking: thinking !== 'default' && levels?.includes(thinking) ? { mode: 'level', level: thinking } : { mode: 'off' },
       },
     };
@@ -119,8 +118,8 @@ export default function Playground() {
     e.preventDefault();
     if (inFlight.current || running || blockReason) return; // one submission at a time
     const v = validate();
-    if (typeof v === 'string') {
-      setFormError(v);
+    if (typeof v === 'function') {
+      setFormError({ text: v });
       return;
     }
     setFormError(null);
@@ -150,7 +149,11 @@ export default function Playground() {
       metrics: result.metrics,
       createdAt: new Date().toISOString(),
     });
-    setSaveNote(r.ok ? { ok: true, text: `Saved as “${r.item.title}”. The Library page (Phase 6) will list it.` } : { ok: false, text: r.message });
+    setSaveNote(
+      r.ok
+        ? { ok: true, text: (m) => m.playground.savedAs(r.item.title) }
+        : { ok: false, text: (m) => localize(m, r.message, m.errors.code.INTERNAL) },
+    );
   }
 
   const sampling = model?.samplingIgnored;
@@ -158,114 +161,108 @@ export default function Playground() {
 
   return (
     <>
-      <PageHeader
-        title="Playground"
-        description="Run a prompt against Gemini and inspect the response with measured and provider-reported metrics."
-        badge={<Badge tone="good">Available</Badge>}
-      />
+      <PageHeader title={x.title} description={x.description} />
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <form noValidate onSubmit={onRun} className="space-y-4" aria-label="Prompt and settings">
+        <form noValidate onSubmit={onRun} className="space-y-4" aria-label={x.form}>
           <Card>
-            <label htmlFor="pg-system" className={label}>System prompt <span className="font-normal text-zinc-400">(optional)</span></label>
-            <textarea id="pg-system" rows={3} value={system} onChange={(e) => setSystem(e.target.value)} disabled={running} className={field} placeholder="Instructions that set the model’s role or rules" />
-            <label htmlFor="pg-user" className={`${label} mt-4`}>User prompt</label>
-            <textarea id="pg-user" rows={6} value={user} onChange={(e) => setUser(e.target.value)} disabled={running} className={field} placeholder="What do you want the model to do?" />
-            <p className={hint}>Sent as separate system and user parts. Nothing is sent until you press Run.</p>
+            <label htmlFor="pg-system" className={label}>{x.system} <span className="font-normal text-subtle">{x.optional}</span></label>
+            <textarea id="pg-system" dir="auto" rows={3} value={system} onChange={(e) => setSystem(e.target.value)} disabled={running} className={field} placeholder={x.systemPlaceholder} />
+            <label htmlFor="pg-user" className={`${label} mt-4`}>{x.user}</label>
+            <textarea id="pg-user" dir="auto" rows={6} value={user} onChange={(e) => setUser(e.target.value)} disabled={running} className={field} placeholder={x.userPlaceholder} />
+            <p className={hint}>{x.sentNote}</p>
           </Card>
 
           <Card>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400">Model settings</h2>
-            <label htmlFor="pg-model" className={label}>Model</label>
+            <h2 className={h2}>{x.modelSettings}</h2>
+            <label htmlFor="pg-model" className={label}>{t.common.model}</label>
             <select id="pg-model" value={model?.id ?? ''} disabled={running || !models} onChange={(e) => { setModelId(e.target.value); setThinking('default'); }} className={field}>
-              {models?.models.map((m) => (<option key={m.id} value={m.id}>{m.label}{m.recommended ? ' (recommended)' : ''}</option>))}
+              {models?.models.map((m) => (<option key={m.id} value={m.id}>{m.label}{m.recommended ? ` ${t.common.recommended}` : ''}</option>))}
             </select>
-            {model && <p className={hint}>Output limit {model.outputTokenLimit.toLocaleString('en-US')} tokens. Model data verified {models?.lastVerified}.</p>}
+            {model && <p className={hint}>{x.outputLimit(model.outputTokenLimit.toLocaleString('en-US'), models?.lastVerified ?? '')}</p>}
 
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="pg-temp" className={label}>Temperature</label>
+                <label htmlFor="pg-temp" className={label}>{x.temperature}</label>
                 <input id="pg-temp" type="number" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setTemperature(e.target.value)} disabled={running || sampling === true} className={field} />
-                {sampling === true && <p className={hint}>Not sent: Google documents that this model ignores temperature.</p>}
+                {sampling === true && <p className={hint}>{x.tempIgnored}</p>}
               </div>
               <div>
-                <label htmlFor="pg-topp" className={label}>Top P</label>
+                <label htmlFor="pg-topp" className={label}>{x.topP}</label>
                 <input id="pg-topp" type="number" min={0} max={1} step={0.05} value={topP} onChange={(e) => setTopP(e.target.value)} disabled={running || sampling === true} className={field} />
-                {sampling === true && <p className={hint}>Not sent: Google documents that this model ignores top P.</p>}
+                {sampling === true && <p className={hint}>{x.topPIgnored}</p>}
               </div>
             </div>
-            {sampling === null && <p className={hint}>Whether this model applies temperature and top P is not confirmed in Google’s docs. They are sent, but may have no effect.</p>}
+            {sampling === null && <p className={hint}>{x.samplingUnknown}</p>}
 
             <div className="mt-4">
-              <label htmlFor="pg-max" className={label}>Max output tokens</label>
+              <label htmlFor="pg-max" className={label}>{x.maxOutput}</label>
               <input id="pg-max" type="number" min={1} max={model?.outputTokenLimit} step={1} value={maxTokensValue} onChange={(e) => setMaxTokens(e.target.value)} disabled={running} className={field} />
-              <p className={hint}>Keeps usage small. Thinking tokens may or may not count toward this limit (not confirmed in the docs).</p>
+              <p className={hint}>{x.maxOutputHint}</p>
             </div>
 
             <div className="mt-4">
-              <label htmlFor="pg-think" className={label}>Thinking</label>
+              <label htmlFor="pg-think" className={label}>{x.thinking}</label>
               <select id="pg-think" value={thinking} onChange={(e) => setThinking(e.target.value as 'default' | ThinkingLevel)} disabled={running || !levels} className={field}>
-                <option value="default">Provider default (no control sent)</option>
-                {levels?.map((l) => (<option key={l} value={l}>Level: {l}</option>))}
+                <option value="default">{x.providerDefaultOption}</option>
+                {levels?.map((l) => (<option key={l} value={l}>{x.level(l)}</option>))}
               </select>
               {!levels ? (
-                <p className={hint}>Thinking control is unavailable for this model: its supported levels are not verified, so the provider default applies.</p>
+                <p className={hint}>{x.noLevels}</p>
               ) : (
-                <p className={hint}>Verified levels: {levels.join(', ')}. {model && !model.thinking.canDisable && 'This model cannot turn thinking off; “provider default” does not mean off.'}</p>
+                <p className={hint}>{x.levels(levels.join(', '))} {model && !model.thinking.canDisable && x.cannotDisable}</p>
               )}
             </div>
           </Card>
 
-          <div>
-            <Button type="submit" disabled={running || blockReason !== null}>{running ? 'Running…' : 'Run (1 generation request)'}</Button>
-            <span className="ml-3 text-sm text-zinc-400">{usage ? `${remaining} left today · budgets count requests, not money` : ''}</span>
-            {blockReason && !running && <p className={hint}>{blockReason} {api.keyConfigured !== true && <Link to="/" className="underline">Home</Link>}</p>}
-            {formError && <p role="alert" className="mt-2 text-sm text-red-300">{formError}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={running || blockReason !== null}>{running ? x.running : x.button}</Button>
+            <span className="text-sm text-subtle">{usage ? t.common.leftTodayBudget(remaining) : ''}</span>
+            {blockReason && !running && <p className={`${hint} basis-full`}>{blockReason}</p>}
+            {formError && <p role="alert" className="basis-full text-sm text-danger">{formError.text(t)}</p>}
           </div>
         </form>
 
-        <div className="space-y-4" aria-live="polite">
-          {running && <Card><p className="text-sm text-zinc-300">Waiting for Gemini… This cannot be cancelled once sent, and the request is counted whatever happens.</p></Card>}
+        <div className="min-w-0 space-y-4" aria-live="polite">
+          {running && <Card><p className="text-sm text-muted">{t.common.waitNote(x.waiting)}</p></Card>}
 
-          {error && (
-            <Card role="alert" className="border-red-400/30">
-              <Badge tone="bad">{ERROR_TITLE[error.code] ?? 'Error'}</Badge>
-              <p className="mt-2 text-sm text-red-200">{error.message}</p>
-              {COUNTED.includes(error.code) && <p className="mt-2 text-xs text-zinc-300">This request was counted against your budget. It is not retried automatically; pressing Run again sends a new request.</p>}
-              {error.code === 'NO_KEY' && <p className="mt-2 text-xs text-zinc-300">Open “API Settings” in the sidebar to add a key.</p>}
-            </Card>
-          )}
+          {error && <ErrorCard error={error} resend={x.buttonName} />}
 
           {result && (
             <>
               <Card>
-                <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400">Response</h2>
+                <h2 className={h2}>{x.response}</h2>
                 <OutcomeBanner r={result} />
                 {result.outcome !== 'blocked' && (
-                  <pre data-testid="response-text" className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-sm text-zinc-100">{result.responseText || '(empty response)'}</pre>
+                  <pre data-testid="response-text" dir="auto" className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-sm text-fg">{result.responseText || x.emptyResponse}</pre>
                 )}
-                {result.replayed && <p className={hint}>Shown from an identical earlier request; no new provider call was made.</p>}
+                {result.replayed && <p className={hint}>{t.common.replayed}</p>}
                 {applied && (
                   <p className={hint}>
-                    Sent: {applied.model}; temperature {applied.temperature ?? 'not sent'}; top P {applied.topP ?? 'not sent'}; max output {applied.maxOutputTokens.toLocaleString('en-US')};{' '}
-                    thinking {applied.thinking.mode === 'level' ? `level ${applied.thinking.level}` : 'provider default'}.
+                    {x.sent(
+                      applied.model,
+                      String(applied.temperature ?? x.notSent),
+                      String(applied.topP ?? x.notSent),
+                      applied.maxOutputTokens.toLocaleString('en-US'),
+                      applied.thinking.mode === 'level' ? x.levelLower(applied.thinking.level) : x.providerDefault,
+                    )}
                   </p>
                 )}
               </Card>
               <MetricsPanel metrics={result.metrics} />
               {result.outcome !== 'blocked' && (
                 <Card>
-                  <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-400">Save to saved prompts</h2>
-                  <label htmlFor="pg-save" className={label}>Title</label>
+                  <h2 className={h2}>{x.saveHeading}</h2>
+                  <label htmlFor="pg-save" className={label}>{x.saveTitle}</label>
                   <div className="flex gap-2">
-                    <input id="pg-save" value={saveTitle} onChange={(e) => setSaveTitle(e.target.value)} maxLength={120} className={field} />
-                    <Button type="button" variant="secondary" onClick={onSave}>Save</Button>
+                    <input id="pg-save" dir="auto" value={saveTitle} onChange={(e) => setSaveTitle(e.target.value)} maxLength={120} className={field} />
+                    <Button type="button" variant="secondary" onClick={onSave}>{t.common.save}</Button>
                   </div>
-                  {saveNote && <p role={saveNote.ok ? 'status' : 'alert'} className={`mt-2 text-sm ${saveNote.ok ? 'text-emerald-300' : 'text-red-300'}`}>{saveNote.text}</p>}
+                  {saveNote && <p role={saveNote.ok ? 'status' : 'alert'} className={`mt-2 text-sm ${saveNote.ok ? 'text-success' : 'text-danger'}`}>{saveNote.text(t)}</p>}
                 </Card>
               )}
             </>
           )}
-          {!running && !error && !result && <Card className="border-dashed"><p className="text-sm text-zinc-300">No run yet. The response and metrics will appear here after you press Run.</p></Card>}
+          {!running && !error && !result && <Card className="border-dashed"><p className="text-sm text-muted">{x.empty}</p></Card>}
         </div>
       </div>
     </>

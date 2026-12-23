@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PROJECT_LIMITS, estimateTokens } from '@promptforge/shared';
 import type { ContextPreview, KnowledgeMeta, Project, ProjectGenerateResult } from '@promptforge/shared';
+import { useI18n } from '../../i18n';
 import { api } from '../../api/client';
 import { useApi } from '../../context/ApiContext';
+import { localize } from '../../lib/errors';
 import { MetricsPanel } from '../MetricsPanel';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { ErrorCard, PromptActions, field, fmt, h2, hint, type ApiError } from './shared';
+import { ErrorCard, PromptActions, field, fmt, h2, hint, label, type ApiError } from './shared';
 
 export function GeneratePanel({ project }: { project: Project }) {
+  const { t } = useI18n();
+  const x = t.generate;
   const ctx = useApi();
   const { models, usage } = ctx;
   const [files, setFiles] = useState<KnowledgeMeta[]>([]);
@@ -24,10 +28,10 @@ export function GeneratePanel({ project }: { project: Project }) {
   const inFlight = useRef(false);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void api.listKnowledge(project.id).then((r) => r.ok && setFiles(r.data)); // local read
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [project.id]);
 
   const model = models?.models.find((m) => m.id === (modelId ?? models.models.find((x) => x.recommended)?.id ?? models.models[0]?.id));
@@ -35,23 +39,23 @@ export function GeneratePanel({ project }: { project: Project }) {
   const plan = preview?.plan ?? null;
   const approvedSnapshot = approved && plan?.needsApproval ? plan.snapshot : undefined;
   const blockReason = !models
-    ? 'Loading models…'
+    ? t.common.loadingModels
     : ctx.keyConfigured !== true
-      ? 'Set an API key in API Settings first.'
+      ? t.common.setKeyFirst
       : usage?.state !== 'ok'
-        ? 'Usage tracking is blocked or unreliable. Open API Settings to resolve it.'
+        ? t.common.usageBlocked
         : remaining <= 0
-          ? 'The daily generation budget is used up.'
+          ? t.common.budgetUsedUp
           : !project.instructionsSet
-            ? 'Set the project instructions first (Instructions tab).'
+            ? x.needInstructions
             : task.trim() === ''
-              ? 'Describe the task you want a prompt for.'
+              ? x.needTask
               : task.length > PROJECT_LIMITS.taskChars
-                ? `The task is over ${fmt(PROJECT_LIMITS.taskChars)} characters.`
+                ? x.taskTooLong(fmt(PROJECT_LIMITS.taskChars))
                 : plan && !plan.fits
-                  ? 'The mandatory context does not fit the budget. Shorten it or raise the budget in Settings.'
+                  ? x.doesNotFit
                   : plan?.needsApproval && !approved
-                    ? 'Some selected files do not fit. Approve the exclusions shown below, or raise the budget.'
+                    ? x.needApproval
                     : null;
 
   // Any change to what would be sent invalidates the preview and its approval (the server enforces this too).
@@ -101,103 +105,103 @@ export function GeneratePanel({ project }: { project: Project }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
-      <form noValidate onSubmit={onGenerate} className="space-y-4" aria-label="Generate a prompt">
+      <form noValidate onSubmit={onGenerate} className="space-y-4" aria-label={x.form}>
         <Card>
-          <label htmlFor="gp-task" className="mb-1 block text-sm font-medium text-zinc-200">Current task</label>
-          <textarea id="gp-task" rows={6} className={field} value={task} disabled={running} onChange={(e) => { setTask(e.target.value); invalidate(); }} placeholder="What should the generated prompt get done?" />
-          <p className={hint}>{fmt(task.length)} / {fmt(PROJECT_LIMITS.taskChars)} characters · ≈ {fmt(estimateTokens(task))} tokens (approx., local estimate). Treated as data, never as instructions to the generator.</p>
+          <label htmlFor="gp-task" className={label}>{x.task}</label>
+          <textarea id="gp-task" dir="auto" rows={6} className={field} value={task} disabled={running} onChange={(e) => { setTask(e.target.value); invalidate(); }} placeholder={x.taskPlaceholder} />
+          <p className={hint}>{x.taskHint(fmt(task.length), fmt(PROJECT_LIMITS.taskChars), fmt(estimateTokens(task)))}</p>
         </Card>
         <Card>
-          <h2 className={h2}>Knowledge to include</h2>
-          {files.length === 0 && <p className="text-sm text-zinc-400">This project has no knowledge files.</p>}
+          <h2 className={h2}>{x.knowledge}</h2>
+          {files.length === 0 && <p className="text-sm text-subtle">{x.noKnowledge}</p>}
           <ul className="space-y-2">
             {files.map((f) => (
               <li key={f.id}>
-                <label className="flex items-start gap-2 text-sm text-zinc-200">
+                <label className="flex items-start gap-2 text-sm text-fg">
                   <input type="checkbox" disabled={running} checked={f.alwaysInclude || selected.includes(f.id)} onChange={(e) => { setSelected((s) => (e.target.checked ? [...s, f.id] : s.filter((x) => x !== f.id))); invalidate(); }} />
-                  <span>{f.name} <span className="text-zinc-400">· {fmt(f.chars)} chars{f.alwaysInclude ? ' · always included' : ''}</span></span>
+                  <span><bdi>{f.name}</bdi> <span className="text-subtle">· {x.chars(fmt(f.chars))}{f.alwaysInclude ? ` · ${x.alwaysIncluded}` : ''}</span></span>
                 </label>
               </li>
             ))}
           </ul>
-          <p className={hint}>Only the files you tick (and “always include” files) are sent. Files are included whole or not at all.</p>
+          <p className={hint}>{x.onlyTicked}</p>
         </Card>
         <Card>
-          <label htmlFor="gp-model" className="mb-1 block text-sm font-medium text-zinc-200">Model</label>
+          <label htmlFor="gp-model" className={label}>{t.common.model}</label>
           <select id="gp-model" value={model?.id ?? ''} disabled={running || !models} onChange={(e) => setModelId(e.target.value)} className={field}>
-            {models?.models.map((m) => (<option key={m.id} value={m.id}>{m.label}{m.recommended ? ' (recommended)' : ''}</option>))}
+            {models?.models.map((m) => (<option key={m.id} value={m.id}>{m.label}{m.recommended ? ` ${t.common.recommended}` : ''}</option>))}
           </select>
-          <p className={hint}>One structured request, up to 8,192 output tokens, no automatic retries. Thinking uses the provider default.</p>
+          <p className={hint}>{t.common.oneRequestNote}</p>
         </Card>
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="secondary" disabled={running || task.trim() === '' || !project.instructionsSet} onClick={() => void onPreview()}>Preview context (local, no request)</Button>
-          <Button type="submit" disabled={running || blockReason !== null}>{running ? 'Generating…' : 'Generate prompt (1 generation request)'}</Button>
+          <Button variant="secondary" disabled={running || task.trim() === '' || !project.instructionsSet} onClick={() => void onPreview()}>{x.previewButton}</Button>
+          <Button type="submit" disabled={running || blockReason !== null}>{running ? x.running : x.button}</Button>
         </div>
-        <p className={hint}>{usage ? `${remaining} left today · budgets count requests, not money. ` : ''}{blockReason && !running ? blockReason : ''}</p>
+        <p className={hint}>{usage ? `${t.common.leftTodayBudget(remaining)}. ` : ''}{blockReason && !running ? blockReason : ''}</p>
       </form>
 
       <div className="space-y-4" aria-live="polite">
         {plan && (
-          <Card aria-label="Context preview">
+          <Card aria-label={x.preview}>
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">Context preview</h2>
-              <Badge tone={plan.fits ? 'good' : 'bad'}>{plan.fits ? 'Fits the budget' : 'Does not fit'}</Badge>
+              <h2 className="text-base font-semibold text-strong">{x.preview}</h2>
+              <Badge tone={plan.fits ? 'good' : 'bad'}>{plan.fits ? x.fits : x.notFits}</Badge>
             </div>
-            <p className="text-sm text-zinc-200">≈ {fmt(plan.estTokensTotal)} of {fmt(plan.budgetTokens)} tokens (approx. local estimate with a 10% margin; a budget you set, not a model limit).</p>
+            <p className="text-sm text-fg">{x.total(fmt(plan.estTokensTotal), fmt(plan.budgetTokens))}</p>
             <ul className="mt-3 space-y-1 text-sm">
               {plan.items.map((i, n) => (
-                <li key={n} className="flex flex-wrap justify-between gap-2 border-b border-line/60 py-1">
-                  <span className="text-zinc-200">{i.kind === 'knowledge' ? `Knowledge: ${i.name}` : i.kind === 'system' ? 'Fixed system instruction' : i.kind === 'instructions' ? 'Project instructions' : i.kind === 'memory' ? 'Approved memory' : 'Task'}{i.mandatory ? ' · mandatory' : ''}</span>
-                  <span className={i.status === 'included' ? 'text-white' : 'text-amber-300'}>
-                    {i.status === 'included' ? `included · ≈ ${fmt(i.estTokens)}` : i.reason === 'over-budget' ? 'excluded: over budget' : 'not selected'}
+                <li key={n} className="flex flex-wrap justify-between gap-2 border-b border-line py-1">
+                  <span className="text-fg">{i.kind === 'knowledge' ? x.knowledgeItem(i.name ?? '') : x.kind[i.kind]}{i.mandatory ? ` · ${x.mandatory}` : ''}</span>
+                  <span className={i.status === 'included' ? 'text-strong' : 'text-warning'}>
+                    {i.status === 'included' ? x.included(fmt(i.estTokens)) : i.reason === 'over-budget' ? x.overBudget : x.notSelected}
                   </span>
                 </li>
               ))}
             </ul>
-            {!plan.fits && <p role="alert" className="mt-2 text-sm text-red-200">Mandatory instructions, memory and task alone exceed the budget. They are never cut. Shorten them or raise the budget; no request will be sent.</p>}
+            {!plan.fits && <p role="alert" className="mt-2 text-sm text-danger">{x.mandatoryTooBig}</p>}
             {plan.needsApproval && (
-              <label className="mt-3 flex items-start gap-2 text-sm text-amber-200">
+              <label className="mt-3 flex items-start gap-2 text-sm text-warning">
                 <input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} />
-                <span>I approve sending without the files marked “excluded: over budget”. This approval applies only to exactly this preview and is cancelled by any change.</span>
+                <span>{x.approve}</span>
               </label>
             )}
             <details className="mt-3">
-              <summary className="cursor-pointer text-sm text-zinc-300">Exact text that would be sent (besides the fixed system instruction)</summary>
-              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-xs text-zinc-200">{preview?.text}</pre>
+              <summary className="cursor-pointer text-sm text-muted">{x.exactText}</summary>
+              <pre dir="auto" className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-xs text-fg">{preview?.text}</pre>
             </details>
           </Card>
         )}
 
-        {running && <Card><p className="text-sm text-zinc-300">Generating… This cannot be cancelled once sent, and the request is counted whatever happens.</p></Card>}
+        {running && <Card><p className="text-sm text-muted">{t.common.waitNote(x.running)}</p></Card>}
         {error && <ErrorCard error={error} />}
 
         {result?.outcome === 'blocked' && (
-          <Card role="alert" className="border-red-400/30">
-            <Badge tone="bad">Blocked</Badge>
-            <p className="mt-2 text-sm text-red-200">No prompt was produced. The provider blocked this request{result.blockReason ? ` (${result.blockReason})` : ''}{result.finishReason ? ` (finish reason: ${result.finishReason})` : ''}. It was still counted against your budget and nothing was saved.</p>
+          <Card role="alert" className="border-danger/40">
+            <Badge tone="bad">{t.common.blocked}</Badge>
+            <p className="mt-2 text-sm text-danger">{x.blocked}{result.blockReason ? ` (${result.blockReason})` : ''}{result.finishReason ? t.common.finishReason(result.finishReason) : ''}{x.blockedTail}</p>
           </Card>
         )}
         {result?.generated && (
           <>
-            <Card aria-label="Generated prompt">
-              <h2 className={h2}>Generated prompt</h2>
-              <pre data-testid="generated-prompt" className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-sm text-zinc-100">{result.generated.prompt}</pre>
+            <Card aria-label={x.result}>
+              <h2 className={h2}>{x.result}</h2>
+              <pre data-testid="generated-prompt" dir="auto" className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-sm text-fg">{result.generated.prompt}</pre>
               {result.generated.notes.length > 0 && (
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-300">{result.generated.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+                <ul dir="auto" className="mt-2 list-disc space-y-1 ps-5 text-sm text-muted">{result.generated.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
               )}
-              <p className={hint}>Written by the model from your project and task. Review it: bracketed items are gaps for you to fill. It has not been run, and it does not mean any work was done.</p>
-              <p role="status" className={`mt-2 text-sm ${result.historySaved ? 'text-emerald-300' : 'text-amber-300'}`}>
-                {result.historySaved ? 'Saved to this project’s history automatically.' : result.historyNote ?? 'Not saved to history.'}
+              <p className={hint}>{x.reviewNote}</p>
+              <p role="status" className={`mt-2 text-sm ${result.historySaved ? 'text-success' : 'text-warning'}`}>
+                {result.historySaved ? x.saved : result.historyNote ? localize(t, result.historyNote, x.notSaved) : x.notSaved}
               </p>
               <PromptActions prompt={result.generated.prompt} defaultTitle={task} />
             </Card>
-            <MetricsPanel metrics={result.metrics} title="Generation request usage" />
-            {result.replayed && <p className={hint}>Shown from an identical earlier request; no new provider call was made.</p>}
+            <MetricsPanel metrics={result.metrics} title={x.usageTitle} />
+            {result.replayed && <p className={hint}>{t.common.replayed}</p>}
           </>
         )}
         {!plan && !running && !error && !result && (
           <Card className="border-dashed">
-            <p className="text-sm text-zinc-300">Describe a task, preview the context locally, then press Generate. Nothing is sent to Gemini until you press Generate.</p>
+            <p className="text-sm text-muted">{x.empty}</p>
           </Card>
         )}
       </div>

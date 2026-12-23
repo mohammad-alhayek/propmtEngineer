@@ -13,11 +13,10 @@ async function ready(path = '/analyzer') {
 const analyzeBtn = () => screen.getByRole('button', { name: /Analyze \(|Analyzing/ });
 
 describe('navigation and entry point', () => {
-  it('Analyzer is the first feature in the sidebar and the Home call to action', async () => {
+  it('the Analyzer is the first supporting tool, after Projects', () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Analyzer', 'Projects', 'Playground', 'Comparison', 'Library']);
-    expect(screen.getByRole('link', { name: 'Analyze a prompt' })).toHaveAttribute('href', '/analyzer');
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Projects', 'Analyzer', 'Comparison', 'Library', 'Playground']);
   });
   it('makes no provider request on load', async () => {
     const api = installMockApi({ key: true });

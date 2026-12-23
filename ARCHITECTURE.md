@@ -218,6 +218,15 @@ Verified against Google docs on 2026-12-21 (increment 2A; evidence per field in 
 - Thinking is configured via `thinking_level` (levels vary per model; "minimal" is near-off, not off). Only `gemini-2.5-flash-lite` defaults to off. No documented numeric budget for levels.
 - **Unverified:** the fetched thinking page described the Interactions API, and the pricing page was truncated. In Phase 2, verify token metadata semantics (field names, whether output excludes thinking, cached as subset of prompt) and pricing units against the official `generateContent` documentation and `@google/genai` types. Mocked fixtures are not evidence of provider semantics. Until verified, affected fields stay `null` and costs `N/A`.
 
+## Interface: language, theme, errors (Phase 7)
+
+- **Translations** (`client/src/i18n/`, no library): `en.ts` is the source of truth and defines the `Messages` type, so a key missing from `ar.ts` fails the typecheck. Parameterized messages are functions. Components read `useI18n().t`; anything stored in state (notes, errors) is kept as a function or an error object and rendered in the active language. Fixed English messages from the backend and storage layer are translated by pattern in `serverMessages.ar.ts`; unmatched ones fall back to the localized text for their error code.
+- **Preferences:** LocalStorage `promptforge.language` (`en`|`ar`) and `promptforge.theme` (`dark`|`light`|`system`), applied as `lang`, `dir` and `data-theme` on `<html>`. An inline script in `index.html` applies them before first paint; a test keeps it in step with `preferences.ts`.
+- **Theme tokens:** colors are CSS variables in `index.css`, overridden by `:root[data-theme='light']`. Components use token utilities and logical (start/end) spacing only; tests enforce both and check contrast in each theme.
+- **Provider failure reasons:** the gateway maps failures to `ProviderReason` (`shared/`), sent as the optional `error.reason`; raw provider text is never forwarded. The invalid-key marker on HTTP 400 is based on observed responses, not documented by Google.
+- **Connection test timing:** the server gives the metadata request 15 s; the client gives up after 20 s. The client holds one test at a time and discards a result if the key changed meanwhile.
+- **Oversized requests:** a declared-too-large body is drained (up to 4 MB, 2 s) before the 413 is sent, so the client receives the answer instead of a connection reset; anything larger gets `Connection: close`.
+
 ## Client storage
 
 Project data is not in LocalStorage (see Projects). Phase 3 adds only `promptforge.savedPrompts` (versioned; saved by the Playground "Save to saved prompts" action; 3 MB guard; unreadable data is never overwritten). The Library UI, run cap and eviction arrive in Phase 6. The API key is never stored client-side.

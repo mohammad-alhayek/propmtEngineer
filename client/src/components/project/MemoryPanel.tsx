@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROJECT_LIMITS } from '@promptforge/shared';
 import type { MemoryProposal, MemoryState, MemoryVersionMeta, Project, SummarizeMemoryResult } from '@promptforge/shared';
+import { useI18n, type Msg } from '../../i18n';
 import { api } from '../../api/client';
 import { useApi } from '../../context/ApiContext';
 import { diffLines } from '../../lib/diff';
@@ -8,9 +9,11 @@ import { MetricsPanel } from '../MetricsPanel';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { ErrorCard, field, fmt, h2, hint, type ApiError } from './shared';
+import { ErrorCard, field, fmt, h2, hint, label, type ApiError } from './shared';
 
 export function MemoryPanel({ project, onChanged }: { project: Project; onChanged: () => Promise<void> }) {
+  const { t, formatDate } = useI18n();
+  const x = t.memory;
   const ctx = useApi();
   const { models, usage } = ctx;
   const [mem, setMem] = useState<MemoryState | null>(null);
@@ -25,7 +28,7 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
   const [last, setLast] = useState<SummarizeMemoryResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: Msg } | null>(null);
   const inFlight = useRef(false);
 
   async function load() {
@@ -40,8 +43,8 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
     }
   }
   useEffect(() => {
-    const t = setTimeout(() => void load(), 0);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id]);
 
@@ -49,19 +52,19 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
   const model = models?.models.find((m) => m.id === (modelId ?? models.models.find((x) => x.recommended)?.id ?? models.models[0]?.id));
   const remaining = usage?.remaining.generation ?? 0;
   const blockReason = !models
-    ? 'Loading models…'
+    ? t.common.loadingModels
     : ctx.keyConfigured !== true
-      ? 'Set an API key in API Settings first.'
+      ? t.common.setKeyFirst
       : usage?.state !== 'ok'
-        ? 'Usage tracking is blocked or unreliable. Open API Settings to resolve it.'
+        ? t.common.usageBlocked
         : remaining <= 0
-          ? 'The daily generation budget is used up.'
+          ? t.common.budgetUsedUp
           : report.trim() === ''
-            ? 'Paste an implementation report.'
+            ? x.needReport
             : report.length > PROJECT_LIMITS.reportChars
-              ? `The report is over ${fmt(PROJECT_LIMITS.reportChars)} characters.`
+              ? x.reportTooLong(fmt(PROJECT_LIMITS.reportChars))
               : mem === null
-                ? 'Memory could not be read.'
+                ? x.unreadableMemory
                 : null;
 
   async function onSummarize() {
@@ -91,7 +94,8 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
       setProposal(null);
       setReport('');
       setError(null);
-      setNote(`Approved: saved as memory version ${r.data.version}.`);
+      const v = r.data.version;
+      setNote({ text: (m) => m.memory.approved(v) });
       await load();
       await onChanged();
     } else setError(r.error);
@@ -104,7 +108,8 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
     setBusy(false);
     if (r.ok) {
       setError(null);
-      setNote(`Saved as memory version ${r.data.version}.`);
+      const v = r.data.version;
+      setNote({ text: (m) => m.memory.savedAs(v) });
       await load();
       await onChanged();
     } else setError(r.error);
@@ -117,7 +122,8 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
     setBusy(false);
     if (r.ok) {
       setError(null);
-      setNote(`Restored version ${n} as new version ${r.data.version}. History is unchanged.`);
+      const v = r.data.version;
+      setNote({ text: (m) => m.memory.restored(n, v) });
       await load();
       await onChanged();
     } else setError(r.error);
@@ -131,71 +137,71 @@ export function MemoryPanel({ project, onChanged }: { project: Project; onChange
       <div className="space-y-4">
         <Card>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">Confirmed memory</h2>
-            <Badge tone="accent">{version === 0 ? 'None yet' : `Version ${version}`}</Badge>
+            <h2 className="text-base font-semibold text-strong">{x.confirmed}</h2>
+            <Badge tone="accent">{version === 0 ? x.noneYet : x.version(version)}</Badge>
           </div>
-          <p className={hint}>Holds only what you have confirmed. Generated prompts and unreviewed reports never become memory on their own, and generating a prompt does not mean work was done.</p>
-          <label htmlFor="mem-edit" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Memory (Markdown)</label>
-          <textarea id="mem-edit" rows={10} className={field} value={edit} onChange={(e) => setEdit(e.target.value)} disabled={busy || mem === null} />
-          <p className={hint}>{fmt(edit.length)} / {fmt(PROJECT_LIMITS.memoryChars)} characters. Never store keys or secrets.</p>
-          <div className="mt-3"><Button disabled={busy || mem === null || edit.trim() === '' || edit === (mem?.current?.content ?? '')} onClick={() => void saveManual()}>Save as new version</Button></div>
+          <p className={hint}>{x.holds}</p>
+          <label htmlFor="mem-edit" className={`${label} mt-3`}>{x.editor}</label>
+          <textarea id="mem-edit" dir="auto" rows={10} className={field} value={edit} onChange={(e) => setEdit(e.target.value)} disabled={busy || mem === null} />
+          <p className={hint}>{x.editorHint(fmt(edit.length), fmt(PROJECT_LIMITS.memoryChars))}</p>
+          <div className="mt-3"><Button disabled={busy || mem === null || edit.trim() === '' || edit === (mem?.current?.content ?? '')} onClick={() => void saveManual()}>{x.saveVersion}</Button></div>
         </Card>
 
         <Card>
-          <h2 className={h2}>Update from an implementation report</h2>
-          <label htmlFor="mem-report" className="mb-1 block text-sm font-medium text-zinc-200">Implementation report</label>
-          <textarea id="mem-report" rows={6} className={field} value={report} onChange={(e) => setReport(e.target.value)} disabled={running} placeholder="Paste what was actually done, as you know it." />
-          <p className={hint}>{fmt(report.length)} / {fmt(PROJECT_LIMITS.reportChars)} characters. The report is unverified: it is sent as data, not stored, and nothing changes until you approve a proposal.</p>
-          <label htmlFor="mem-model" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Model</label>
+          <h2 className={h2}>{x.fromReport}</h2>
+          <label htmlFor="mem-report" className={label}>{x.report}</label>
+          <textarea id="mem-report" dir="auto" rows={6} className={field} value={report} onChange={(e) => setReport(e.target.value)} disabled={running} placeholder={x.reportPlaceholder} />
+          <p className={hint}>{x.reportHint(fmt(report.length), fmt(PROJECT_LIMITS.reportChars))}</p>
+          <label htmlFor="mem-model" className={`${label} mt-3`}>{t.common.model}</label>
           <select id="mem-model" value={model?.id ?? ''} disabled={running || !models} onChange={(e) => setModelId(e.target.value)} className={field}>
-            {models?.models.map((m) => (<option key={m.id} value={m.id}>{m.label}{m.recommended ? ' (recommended)' : ''}</option>))}
+            {models?.models.map((m) => (<option key={m.id} value={m.id}>{m.label}{m.recommended ? ` ${t.common.recommended}` : ''}</option>))}
           </select>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Button disabled={running || blockReason !== null} onClick={() => void onSummarize()}>{running ? 'Summarizing…' : 'Summarize (1 generation request)'}</Button>
-            <span className="text-sm text-zinc-400">{usage ? `${remaining} left today` : ''}</span>
+            <Button disabled={running || blockReason !== null} onClick={() => void onSummarize()}>{running ? x.summarizing : x.summarize}</Button>
+            <span className="text-sm text-subtle">{usage ? t.common.leftToday(remaining) : ''}</span>
           </div>
           {blockReason && !running && <p className={hint}>{blockReason}</p>}
         </Card>
 
         {proposal && (
-          <Card aria-label="Proposed memory change">
-            <h2 className={h2}>Proposed memory change (not saved yet)</h2>
-            <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-zinc-200">{proposal.summary.map((s, i) => <li key={i}>{s}</li>)}</ul>
-            <div aria-label="Changes" className="max-h-64 overflow-auto rounded-lg border border-line bg-canvas p-2 font-mono text-xs">
+          <Card aria-label={x.proposal}>
+            <h2 className={h2}>{x.proposalHeading}</h2>
+            <ul dir="auto" className="mb-3 list-disc space-y-1 ps-5 text-sm text-fg">{proposal.summary.map((s, i) => <li key={i}>{s}</li>)}</ul>
+            <div aria-label={x.changes} className="max-h-64 overflow-auto rounded-lg border border-line bg-canvas p-2 font-mono text-xs">
               {diff.map((l, i) => (
-                <div key={i} className={l.kind === 'add' ? 'bg-emerald-400/10 text-emerald-200' : l.kind === 'del' ? 'bg-red-400/10 text-red-200' : 'text-zinc-400'}>{l.kind === 'add' ? '+ ' : l.kind === 'del' ? '- ' : '  '}{l.text}</div>
+                <div key={i} dir="auto" className={l.kind === 'add' ? 'bg-success/10 text-success' : l.kind === 'del' ? 'bg-danger/10 text-danger' : 'text-subtle'}>{l.kind === 'add' ? '+ ' : l.kind === 'del' ? '- ' : '  '}{l.text}</div>
               ))}
             </div>
-            <label htmlFor="mem-proposed" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Edit before approving</label>
-            <textarea id="mem-proposed" rows={8} className={field} value={proposed} onChange={(e) => setProposed(e.target.value)} disabled={busy} />
-            <div className="mt-3 flex gap-2">
-              <Button disabled={busy || proposed.trim() === ''} onClick={() => void approve()}>Approve and save as new version</Button>
-              <Button variant="secondary" disabled={busy} onClick={() => setProposal(null)}>Reject</Button>
+            <label htmlFor="mem-proposed" className={`${label} mt-3`}>{x.editBefore}</label>
+            <textarea id="mem-proposed" dir="auto" rows={8} className={field} value={proposed} onChange={(e) => setProposed(e.target.value)} disabled={busy} />
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button disabled={busy || proposed.trim() === ''} onClick={() => void approve()}>{x.approve}</Button>
+              <Button variant="secondary" disabled={busy} onClick={() => setProposal(null)}>{x.reject}</Button>
             </div>
           </Card>
         )}
-        {last?.outcome === 'blocked' && <Card role="alert" className="border-red-400/30"><Badge tone="bad">Blocked</Badge><p className="mt-2 text-sm text-red-200">No proposal was produced; the provider blocked the request. It was counted against your budget and memory is unchanged.</p></Card>}
-        {last && <MetricsPanel metrics={last.metrics} title="Summarization request usage" />}
-        {note && <p role="status" className="text-sm text-emerald-300">{note}</p>}
+        {last?.outcome === 'blocked' && <Card role="alert" className="border-danger/40"><Badge tone="bad">{t.common.blocked}</Badge><p className="mt-2 text-sm text-danger">{x.blocked}</p></Card>}
+        {last && <MetricsPanel metrics={last.metrics} title={x.usageTitle} />}
+        {note && <p role="status" className="text-sm text-success">{note.text(t)}</p>}
         {error && (
           <div className="space-y-2">
             <ErrorCard error={error} />
-            {stale && <Button variant="secondary" onClick={() => { setProposal(null); setError(null); void load(); }}>Reload latest memory and review again</Button>}
+            {stale && <Button variant="secondary" onClick={() => { setProposal(null); setError(null); void load(); }}>{x.reload}</Button>}
           </div>
         )}
       </div>
 
-      <Card aria-label="Memory versions">
-        <h2 className={h2}>Versions (latest {PROJECT_LIMITS.memoryVersions} kept)</h2>
-        <p className={hint}>Restoring copies an old version into a new one; nothing is rewritten. When a 51st version is saved, the oldest one is removed.</p>
-        {unreadable.length > 0 && <p role="alert" className="mt-2 text-sm text-amber-300">Version{unreadable.length === 1 ? '' : 's'} {unreadable.join(', ')} could not be read and {unreadable.length === 1 ? 'was' : 'were'} left untouched. Restore an earlier version to recover.</p>}
-        {versions.length === 0 && <p className="mt-3 text-sm text-zinc-400">No versions yet.</p>}
+      <Card aria-label={x.versionsAria}>
+        <h2 className={h2}>{x.versions(PROJECT_LIMITS.memoryVersions)}</h2>
+        <p className={hint}>{x.versionsHint}</p>
+        {unreadable.length > 0 && <p role="alert" className="mt-2 text-sm text-warning">{x.unreadable(unreadable.join(', '), unreadable.length)}</p>}
+        {versions.length === 0 && <p className="mt-3 text-sm text-subtle">{x.noVersions}</p>}
         <ul className="mt-3 space-y-2">
           {versions.map((v) => (
             <li key={v.version} className="rounded-lg border border-line p-3 text-sm">
-              <span className="font-medium text-white">Version {v.version}</span> <span className="text-zinc-400">· {v.source}{v.restoredFrom ? ` of v${v.restoredFrom}` : ''} · {fmt(v.chars)} chars</span>
-              <span className="block text-xs text-zinc-400">{new Date(v.createdAt).toLocaleString()}</span>
-              {v.version !== version && <div className="mt-2"><Button size="sm" variant="secondary" disabled={busy} onClick={() => void restore(v.version)} aria-label={`Restore version ${v.version}`}>Restore as new version</Button></div>}
+              <span className="font-medium text-strong">{x.version(v.version)}</span> <span className="text-subtle">· {x.source[v.source]}{v.restoredFrom ? x.restoredOf(v.restoredFrom) : ''} · {t.generate.chars(fmt(v.chars))}</span>
+              <span className="block text-xs text-subtle">{formatDate(v.createdAt)}</span>
+              {v.version !== version && <div className="mt-2"><Button size="sm" variant="secondary" disabled={busy} onClick={() => void restore(v.version)} aria-label={x.restoreAria(v.version)}>{x.restore}</Button></div>}
             </li>
           ))}
         </ul>

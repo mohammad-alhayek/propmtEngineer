@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NAV_ITEMS } from '../components/layout/nav';
+import { en } from '../i18n/en';
 import { mockViewport, renderApp, resetViewport, ROUTE_HEADINGS } from './helpers';
 import { installMockApi, type MockApi } from './mockApi';
 import { installNetworkGuard } from './networkGuard';
@@ -49,7 +50,7 @@ describe('no provider requests without an explicit action', () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     for (const item of NAV_ITEMS) {
-      fireEvent.click(within(nav).getByRole('link', { name: item.label }));
+      fireEvent.click(within(nav).getByRole('link', { name: en.shell.nav[item.key] }));
       expect(screen.getByRole('heading', { level: 1, name: ROUTE_HEADINGS[item.to] })).toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole('button', { name: /API Settings/ }));

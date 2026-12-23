@@ -35,7 +35,7 @@ describe('mobile drawer', () => {
     expect(sidebar()).not.toHaveAttribute('inert');
     expect(sidebar()).toHaveAttribute('role', 'dialog');
     expect(sidebar()).toHaveAttribute('aria-modal', 'true');
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Projects' })).toHaveFocus();
     expect(screen.getByRole('main')).toHaveAttribute('inert');
     expect(document.body.style.overflow).toBe('hidden');
     expect(menuButton()).toHaveAttribute('aria-expanded', 'true');
@@ -48,7 +48,7 @@ describe('mobile drawer', () => {
     const settings = screen.getByRole('button', { name: /API Settings/ });
     settings.focus();
     fireEvent.keyDown(settings, { key: 'Tab' });
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Projects' })).toHaveFocus();
   });
 
   it('closes on Escape, restores focus to the menu button, and unlocks scrolling', () => {

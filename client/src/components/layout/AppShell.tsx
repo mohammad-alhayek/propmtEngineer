@@ -3,11 +3,13 @@ import { Outlet } from 'react-router';
 import { APP_NAME } from '@promptforge/shared';
 import { useEscapeKey, useFocusTrap, useScrollLock } from '../../hooks/useDialogBehavior';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { useI18n } from '../../i18n';
 import { ApiSettingsModal } from '../ApiSettingsModal';
 import { Icon } from '../ui/Icon';
 import { Sidebar } from './Sidebar';
 
 export function AppShell() {
+  const { t } = useI18n();
   // Matches Tailwind's `lg` breakpoint. Assume desktop when matchMedia is unavailable.
   const isDesktop = useMediaQuery('(min-width: 1024px)', true);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -36,19 +38,19 @@ export function AppShell() {
       {/* Mobile top bar */}
       <div
         inert={drawerOpen}
-        className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-canvas/90 px-4 py-3 backdrop-blur lg:hidden"
+        className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden"
       >
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
-          aria-label="Open navigation"
+          aria-label={t.shell.openNavigation}
           aria-expanded={drawerOpen}
           aria-controls="app-sidebar"
-          className="rounded-md p-1.5 text-zinc-300 hover:bg-white/5"
+          className="rounded-md p-1.5 text-muted hover:bg-hover"
         >
           <Icon name="menu" />
         </button>
-        <span className="font-semibold text-white">{APP_NAME}</span>
+        <span className="font-semibold text-strong">{APP_NAME}</span>
       </div>
 
       {/* Mobile drawer backdrop */}
@@ -65,14 +67,14 @@ export function AppShell() {
       <aside
         ref={asideRef}
         id="app-sidebar"
-        aria-label="Navigation menu"
+        aria-label={t.shell.navigationMenu}
         role={drawerOpen ? 'dialog' : undefined}
         aria-modal={drawerOpen || undefined}
         inert={drawerHidden}
         aria-hidden={drawerHidden || undefined}
         tabIndex={-1}
-        className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-line bg-panel outline-none transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-auto lg:translate-x-0 ${
-          drawerOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 start-0 z-50 w-64 border-e border-line bg-panel outline-none transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-auto lg:translate-x-0 lg:rtl:translate-x-0 ${
+          drawerOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full'
         }`}
       >
         <Sidebar onNavigate={closeMenu} onOpenSettings={openSettings} />

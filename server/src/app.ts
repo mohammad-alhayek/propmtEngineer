@@ -87,7 +87,7 @@ export function createApp(deps: AppDeps): express.Express {
   const onError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
     void next; // Express identifies error handlers by their four-argument signature
     if (res.headersSent) return;
-    if (err instanceof AppError) return sendError(res, err.code, err.message);
+    if (err instanceof AppError) return sendError(res, err.code, err.message, err.reason);
     const type = (err as { type?: string } | null)?.type;
     if (type === 'entity.too.large') return sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
     if (type === 'entity.parse.failed' || type === 'encoding.unsupported' || type === 'charset.unsupported') {

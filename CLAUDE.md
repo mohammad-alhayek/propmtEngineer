@@ -21,6 +21,14 @@ Project-Aware Prompt Engineering Studio: projects hold mandatory instructions, M
 - Do not modify unrelated files or refactor outside the approved phase.
 - Run relevant tests, lint, typecheck, and build when available before reporting completion. Report failures honestly.
 
+## Security checks before every commit and push (mandatory)
+1. Hooks must be active: `git config core.hooksPath` prints `.githooks`; if not, run `npm run hooks:install` (once per clone).
+2. Run `npm run secret-scan` (tracked and untracked files) and review `git status` and `git diff --cached --stat`. Never stage `.env*`, `server/data/`, logs, key or credential files.
+3. Before a push also run `npm run secret-scan:history`.
+4. A finding stops the work. Never bypass with `--no-verify`, weaken a pattern or add an exemption without the user's explicit approval. Never print the matched value; report file, line and rule. Known, reviewed exception in `secret-scan:history` only: synthetic test fixtures in blobs `6c8522239d` and `fc3648692e` (9 findings). Anything else there is a new finding.
+5. Test fixtures that look like credentials are assembled at run time (`server/test/fakeSecrets.ts`), never written as literals.
+6. If a real key was committed or pushed: tell the user to revoke it first. Do not rewrite history or force-push without explicit approval.
+
 ## Commands
 Run from the repo root:
 - `npm run dev` — server (127.0.0.1:3001) and client (127.0.0.1:5173)

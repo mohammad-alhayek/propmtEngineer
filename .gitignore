@@ -9,12 +9,22 @@ coverage/
 # environment and secrets
 .env
 .env.*
+*.env
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+*-credentials.json
+service-account*.json
+.npmrc
 
 # local runtime data (usage budgets, backups, blocked marker)
 server/data/
 
 # logs
+logs/
 *.log
 npm-debug.log*
 

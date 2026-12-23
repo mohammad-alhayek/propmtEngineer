@@ -91,7 +91,7 @@ describe('provider errors', () => {
     h.gateway.generateImpl = async () => { throw new ProviderFailure(503, 'The provider is temporarily unavailable.'); };
     const res = await request(h.app).post('/api/generate').set(H).send(genBody());
     expect(res.status).toBe(502);
-    expect(res.body.error).toEqual({ code: 'PROVIDER_ERROR', message: 'The provider is temporarily unavailable.' });
+    expect(res.body.error).toEqual({ code: 'PROVIDER_ERROR', message: 'The provider is temporarily unavailable.', reason: 'unavailable' });
     expect(h.gateway.generateCalls).toHaveLength(1);
     expect(h.usage.summary(0, 0).today.generation).toMatchObject({ requests: 1, failure: 1 });
     expect(h.orchestrator.inFlight).toBe(0);

@@ -192,6 +192,7 @@ export class ProjectStore {
   }
   static cleanName(v: string, what: string): string {
     const t = v.trim();
+    ProjectStore.text(t, what, Number.MAX_SAFE_INTEGER, true); // names are stored too: same secret check
     if (t === '' || t.length > PROJECT_LIMITS.nameChars || /[\r\n\0]/.test(t)) throw new AppError('INVALID_INPUT', `${what} must be 1-${PROJECT_LIMITS.nameChars} characters on one line.`);
     return t;
   }

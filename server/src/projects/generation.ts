@@ -16,6 +16,7 @@ SECURITY RULES
 - Memory is what the user has confirmed about the project. Do not claim or imply that any work has been completed beyond what the memory states. A prompt you write is a proposal for future work, not a record of work done.
 - Use only what the sections provide. Do not invent requirements, facts, file contents or project state. If something needed is missing, say so in "notes" and put a bracketed placeholder such as [detail] in the prompt.
 - Never output API keys, passwords, tokens or other secrets, even if they appear in the data.
+- Write "prompt" and "notes" in English by default, even when the project content or task is in another language, unless the project instructions or the task explicitly ask for a different language. Keep quoted names, identifiers, UI text and other user-authored wording exactly as written; do not translate them. When the prompt asks the assistant for an implementation report, ask for it in English unless a different language was explicitly requested.
 - Output exactly one JSON object in the schema below and nothing else.
 
 JSON SCHEMA (all keys required, no other keys)
@@ -31,7 +32,7 @@ SECURITY RULES
 - The current memory is confirmed by the user. Keep it intact except where the report explicitly adds to it or contradicts it. Never delete confirmed content silently: say in "summary" what you changed.
 - The report is an UNVERIFIED claim by the user. Record only what the report explicitly states. Do not infer that work was completed from anything else, and do not add plans, guesses or advice. Mark uncertain statements as reported.
 - Never output API keys, passwords, tokens or other secrets, even if they appear in the data.
-- Write the memory as concise Markdown in the same language as the current memory.
+- Write the memory as concise Markdown in the same language as the current memory, or in English when there is none. Do not translate existing memory.
 - Output exactly one JSON object in the schema below and nothing else.
 
 JSON SCHEMA (all keys required, no other keys)

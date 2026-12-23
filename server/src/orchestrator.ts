@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { computeOverallScore } from '@promptforge/shared';
-import type { CompareAssessment, CompareEvaluationResult, CompareRunResult, SideRun, AnalysisResult, AnalyzeRequest, ErrorCode, GenerateResult, GenerationOutcome, KeyTestResult, MemoryProposal, ModelInfo, ProjectGenerateResult, SummarizeMemoryResult, UsageOperation, UsageSummary } from '@promptforge/shared';
+import type { CompareAssessment, CompareEvaluationResult, CompareRunResult, SideRun, AnalysisResult, AnalyzeRequest, ErrorCode, ProviderReason, GenerateResult, GenerationOutcome, KeyTestResult, MemoryProposal, ModelInfo, ProjectGenerateResult, SummarizeMemoryResult, UsageOperation, UsageSummary } from '@promptforge/shared';
 import { ANALYSIS_MAX_OUTPUT_TOKENS, ANALYSIS_TEMPERATURE, ANALYZER_SYSTEM_INSTRUCTION, AnalysisFormatError, buildAnalysisUserTurn, parseAnalysis } from './analysis.js';
 import { buildMetrics } from './cost.js';
 import { COMPARE_MAX_OUTPUT_TOKENS, COMPARE_SYSTEM_INSTRUCTION, COMPARE_TEMPERATURE, buildCompareUserTurn, parseCompareAssessment, validateCompareEvaluation, validateCompareRun } from './comparison.js';
@@ -21,6 +21,8 @@ import { ValidationError, validateAnalyzeRequest, validateGenerateRequest, valid
 
 export const MAX_ORPHANS = 2;
 export const DEFAULT_DEADLINE_MS = 60_000;
+// A metadata lookup is small: do not leave the user waiting as long as for a generation.
+export const KEY_TEST_DEADLINE_MS = 15_000;
 
 export interface OrchestratorDeps {
   registry: Registry;
@@ -89,12 +91,12 @@ export class Orchestrator {
   // Application-level deadline. The SDK timeout and AbortSignal are only requests: a local timer
   // expiring does NOT prove the provider stopped. A late call is tracked as an orphan until its
   // promise actually settles, and no claim is made about remote work.
-  async #race<T>(run: (signal: AbortSignal) => Promise<T>): Promise<Raced<T>> {
+  async #race<T>(run: (signal: AbortSignal) => Promise<T>, deadlineMs = this.#deadlineMs): Promise<Raced<T>> {
     const ac = new AbortController();
     const p = Promise.resolve().then(() => run(ac.signal)); // a synchronous throw becomes a rejection
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<Raced<T>>((res) => {
-      timer = setTimeout(() => res({ kind: 'timeout' }), this.#deadlineMs);
+      timer = setTimeout(() => res({ kind: 'timeout' }), deadlineMs);
     });
     const done: Promise<Raced<T>> = p.then(
       (value) => ({ kind: 'ok', value }),
@@ -273,7 +275,7 @@ export class Orchestrator {
         reservationB = await this.d.usage.reserve('generation', 'compare');
       } catch (e) {
         await this.d.usage.refund(reservationA); // nothing was sent
-        return e instanceof AppError ? this.#failure(e.code, e.message) : this.#failure('INTERNAL', 'Unexpected server error.');
+        return e instanceof AppError ? this.#failure(e.code, e.message, e.reason) : this.#failure('INTERNAL', 'Unexpected server error.');
       }
       const side = async (id: string, input: typeof req.a, reservation: string): Promise<SideRun> => {
         let out: StoredOutcome<GenerateResult>;
@@ -283,7 +285,7 @@ export class Orchestrator {
           await this.d.usage.settle(reservation, 'ambiguous');
           out = this.#failure('INTERNAL', 'Unexpected server error.');
         }
-        return out.ok ? { ok: true, result: out.data } : { ok: false, error: { code: out.code, message: out.message } };
+        return out.ok ? { ok: true, result: out.data } : { ok: false, error: { code: out.code, message: out.message, ...(out.reason ? { reason: out.reason } : {}) } };
       };
       const a = await side('a', req.a, reservationA);
       const b = await side('b', req.b, reservationB); // a failed A never cancels B, and nothing is retried
@@ -480,16 +482,16 @@ export class Orchestrator {
     const known = error instanceof ProviderFailure && error.status !== null;
     const status: SettleStatus = known ? 'failure' : 'ambiguous';
     await this.d.usage.settle(reservation, status);
-    return this.#failure('PROVIDER_ERROR', error instanceof ProviderFailure ? error.message : 'The provider request failed.');
+    return this.#failure('PROVIDER_ERROR', error instanceof ProviderFailure ? error.message : 'The provider request failed.', error instanceof ProviderFailure ? error.reason : undefined);
   }
 
-  #failure(code: ErrorCode, message: string): StoredOutcome<never> {
-    return { ok: false, code, message };
+  #failure(code: ErrorCode, message: string, reason?: ProviderReason): StoredOutcome<never> {
+    return { ok: false, code, message, ...(reason ? { reason } : {}) };
   }
 
   #replayOrThrow(outcome: StoredOutcome<AnyResult>, replayed: boolean): AnyResult {
     if (outcome.ok) return { ...outcome.data, replayed };
-    throw new AppError(outcome.code, outcome.message);
+    throw new AppError(outcome.code, outcome.message, outcome.reason);
   }
 
   // Non-generation connectivity check (model metadata lookup). Own budget, own lock, no idempotency.
@@ -508,7 +510,7 @@ export class Orchestrator {
     try {
       this.#checkOrphans();
       const reservation = await this.d.usage.reserve('nonGeneration', 'keyTest');
-      const raced = await this.#race((signal) => this.d.gateway.checkKey({ apiKey, model: model.id, signal }));
+      const raced = await this.#race((signal) => this.d.gateway.checkKey({ apiKey, model: model.id, signal }), Math.min(this.#deadlineMs, KEY_TEST_DEADLINE_MS));
       if (raced.kind === 'ok') {
         await this.d.usage.settle(reservation, 'success');
         return { reachable: true, model: model.id };
@@ -518,7 +520,7 @@ export class Orchestrator {
         throw new AppError('PROVIDER_TIMEOUT', 'The connection test timed out. It may still be processed by the provider and is counted against your budget.');
       }
       const out = await this.#settleError(reservation, raced.error);
-      throw new AppError(out.ok ? 'PROVIDER_ERROR' : out.code === 'BUSY' ? 'PROVIDER_ERROR' : out.code, out.ok ? 'failed' : out.message);
+      throw new AppError(out.ok || out.code === 'BUSY' ? 'PROVIDER_ERROR' : out.code, out.ok ? 'failed' : out.message, out.ok ? undefined : out.reason);
     } finally {
       this.#release('keyTest', token);
     }

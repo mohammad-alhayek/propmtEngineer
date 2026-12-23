@@ -13,6 +13,9 @@
     "build": "npm run typecheck && npm run build -w client",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
+    "secret-scan": "node scripts/secret-scan.mjs --all",
+    "secret-scan:history": "node scripts/secret-scan.mjs --history",
+    "hooks:install": "git config core.hooksPath .githooks",
     "test": "npm run test --workspaces --if-present"
   },
   "devDependencies": {

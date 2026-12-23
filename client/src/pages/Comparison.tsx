@@ -4,13 +4,16 @@ import { AiComparison } from '../components/comparison/AiComparison';
 import { LocalComparison } from '../components/comparison/LocalComparison';
 import { PromptSource } from '../components/comparison/PromptSource';
 import { RunComparison } from '../components/comparison/RunComparison';
-import { Badge } from '../components/ui/Badge';
 import { PageHeader } from '../components/ui/PageHeader';
+import { useI18n } from '../i18n';
 
 type Mode = 'local' | 'ai' | 'run';
-const MODES: [Mode, string][] = [['local', 'Local comparison'], ['ai', 'AI comparison'], ['run', 'Run both']];
+
 
 export default function Comparison() {
+  const { t } = useI18n();
+  const x = t.comparison;
+  const modes: [Mode, string][] = [['local', x.modeLocal], ['ai', x.modeAi], ['run', x.modeRun]];
   // Another page can hand a prompt over via router state. It is only placed in a field; nothing runs.
   const handoff = useLocation().state as { a?: unknown; b?: unknown } | null;
   const [a, setA] = useState(typeof handoff?.a === 'string' ? handoff.a : '');
@@ -18,18 +21,14 @@ export default function Comparison() {
   const [mode, setMode] = useState<Mode>('local');
   return (
     <>
-      <PageHeader
-        title="Prompt Comparison"
-        description="Compare two prompts. The local comparison is instant and free. An AI evaluation or a run of both prompts is a separate, explicit step."
-        badge={<Badge tone="good">Available</Badge>}
-      />
+      <PageHeader title={x.title} description={x.description} />
       <div className="mb-5 grid gap-4 md:grid-cols-2">
         <PromptSource label="A" text={a} onChange={setA} />
         <PromptSource label="B" text={b} onChange={setB} />
       </div>
-      <div role="tablist" aria-label="Comparison type" className="mb-5 flex flex-wrap gap-2">
-        {MODES.map(([id, label]) => (
-          <button key={id} role="tab" type="button" id={`cmp-tab-${id}`} aria-selected={mode === id} aria-controls="cmp-panel" onClick={() => setMode(id)} className={`rounded-lg border px-3 py-1.5 text-sm ${mode === id ? 'border-accent bg-accent/10 text-white' : 'border-line bg-panel-2 text-zinc-300 hover:border-accent/50'}`}>{label}</button>
+      <div role="tablist" aria-label={x.modes} className="mb-5 flex flex-wrap gap-2">
+        {modes.map(([id, label]) => (
+          <button key={id} role="tab" type="button" id={`cmp-tab-${id}`} aria-selected={mode === id} aria-controls="cmp-panel" onClick={() => setMode(id)} className={`rounded-lg border px-3 py-1.5 text-sm ${mode === id ? 'border-accent bg-accent/10 text-strong' : 'border-line bg-panel text-muted hover:border-accent/50'}`}>{label}</button>
         ))}
       </div>
       <div role="tabpanel" id="cmp-panel" aria-labelledby={`cmp-tab-${mode}`}>

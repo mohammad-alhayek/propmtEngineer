@@ -1,38 +1,41 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { LIMITS, type UsageSummary } from '@promptforge/shared';
 import { useApi } from '../context/ApiContext';
+import { useI18n, type Messages, type Msg } from '../i18n';
+import { errorText } from '../lib/errors';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
+import { field, h2 } from './ui/styles';
 
-const heading = 'mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-400';
-const input =
-  'w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 disabled:opacity-50';
+const heading = h2;
 
-type Note = { tone: 'good' | 'bad'; text: string } | null;
+// The message is stored as a function so it follows a later language change.
+type Note = { tone: 'good' | 'bad'; text: Msg } | null;
 
 function NoteLine({ note }: { note: Note }) {
+  const { t } = useI18n();
   if (!note) return null;
   return (
-    <p role={note.tone === 'bad' ? 'alert' : 'status'} className={`mt-2 text-sm ${note.tone === 'bad' ? 'text-red-300' : 'text-emerald-300'}`}>
-      {note.text}
+    <p role={note.tone === 'bad' ? 'alert' : 'status'} className={`mt-2 text-sm ${note.tone === 'bad' ? 'text-danger' : 'text-success'}`}>
+      {note.text(t)}
     </p>
   );
 }
 
-function usageStateBadge(u: UsageSummary | null) {
-  if (!u) return <Badge>Unknown</Badge>;
-  if (u.state === 'ok') return <Badge tone="good">Tracking OK</Badge>;
-  return <Badge tone="bad">{u.state === 'blocked' ? 'Blocked (corrupt file)' : 'Unreliable'}</Badge>;
+function usageStateBadge(u: UsageSummary | null, s: Messages['settings']) {
+  if (!u) return <Badge>{s.usageUnknown}</Badge>;
+  if (u.state === 'ok') return <Badge tone="good">{s.usageOk}</Badge>;
+  return <Badge tone="bad">{u.state === 'blocked' ? s.usageCorrupt : s.usageUnreliable}</Badge>;
 }
 
 export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const api = useApi();
+  const { t } = useI18n();
+  const s = t.settings;
   const keyId = useId();
   const [keyValue, setKeyValue] = useState('');
   const [keyNote, setKeyNote] = useState<Note>(null);
-  const [testNote, setTestNote] = useState<Note>(null);
-  const [testing, setTesting] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
   const [settingsNote, setSettingsNote] = useState<Note>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -55,28 +58,13 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
     setSavingKey(false);
     if (r.ok) {
       setKeyValue(''); // the key is not kept in the page after it is sent
-      setTestNote(null);
-      setKeyNote({ tone: 'good', text: 'Key stored in server memory. It has not been verified yet.' });
-    } else setKeyNote({ tone: 'bad', text: r.error.message });
+      setKeyNote({ tone: 'good', text: (m) => m.settings.keyStored });
+    } else setKeyNote({ tone: 'bad', text: (m) => errorText(m, r.error) });
   }
 
   async function onRemoveKey() {
     const r = await api.removeKey();
-    setTestNote(null);
-    setKeyNote(r.ok ? { tone: 'good', text: 'Key removed from server memory.' } : { tone: 'bad', text: r.error.message });
-  }
-
-  async function onTest() {
-    if (testing) return;
-    setTesting(true);
-    setTestNote(null);
-    const r = await api.testConnection();
-    setTesting(false);
-    setTestNote(
-      r.ok
-        ? { tone: 'good', text: `Connection OK. The provider accepted the key (checked model metadata for ${r.data.model}).` }
-        : { tone: 'bad', text: r.error.message },
-    );
+    setKeyNote(r.ok ? { tone: 'good', text: (m) => m.settings.keyRemoved } : { tone: 'bad', text: (m) => errorText(m, r.error) });
   }
 
   async function onSaveSettings(e: FormEvent) {
@@ -88,137 +76,143 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
       defaultMaxOutputTokens: n(shown('defaultMaxOutputTokens')),
     };
     if (Object.values(patch).some((v) => !Number.isInteger(v))) {
-      setSettingsNote({ tone: 'bad', text: 'Enter whole numbers.' });
+      setSettingsNote({ tone: 'bad', text: (m) => m.settings.wholeNumbers });
       return;
     }
     const r = await api.saveSettings(patch);
     if (r.ok) setEdits({});
-    setSettingsNote(r.ok ? { tone: 'good', text: 'Settings saved.' } : { tone: 'bad', text: r.error.message });
+    setSettingsNote(r.ok ? { tone: 'good', text: (m) => m.settings.settingsSaved } : { tone: 'bad', text: (m) => errorText(m, r.error) });
   }
 
   async function onReset() {
     const r = await api.resetUsage();
     setConfirmReset(false);
-    setSettingsNote(r.ok ? { tone: 'good', text: 'Usage tracking was reset. Earlier counters were backed up on disk.' } : { tone: 'bad', text: r.error.message });
+    setSettingsNote(r.ok ? { tone: 'good', text: (m) => m.settings.resetDone } : { tone: 'bad', text: (m) => errorText(m, r.error) });
   }
 
   const today = usage?.today;
   const usageOk = usage?.state === 'ok';
+  const { testing, lastTest } = api;
   const canTest = api.keyConfigured === true && usageOk && (usage?.remaining.nonGeneration ?? 0) > 0 && !testing;
   const testHint = !api.keyConfigured
-    ? 'Set a key first.'
+    ? s.hintNoKey
     : !usageOk
-      ? 'Usage tracking must be healthy before any provider request.'
+      ? s.hintUsage
       : (usage?.remaining.nonGeneration ?? 0) <= 0
-        ? 'The non-generation budget is used up for today.'
+        ? s.hintBudget
         : null;
+  // Derived from the shared state, so it can never outlive the key it was about.
+  const testNote: Note = !lastTest
+    ? null
+    : lastTest.ok
+      ? { tone: 'good', text: (m) => m.settings.testOk(lastTest.model) }
+      : {
+          tone: 'bad',
+          text: (m) => (lastTest.error.code === 'PROVIDER_TIMEOUT' ? m.errors.testTimeout : errorText(m, lastTest.error)),
+        };
 
   return (
-    <Modal open={open} title="API Settings" onClose={onClose} wide>
+    <Modal open={open} title={s.title} onClose={onClose} wide>
       {api.serverReachable === false && (
-        <p role="alert" className="mb-4 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-300">
-          Cannot reach the local PromptForge server. Start it with <span className="font-mono">npm run dev</span>.
+        <p role="alert" className="mb-4 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+          {s.unreachable} <span dir="ltr" className="font-mono">npm run dev</span>
         </p>
       )}
 
       <section aria-labelledby={`${keyId}-h`} className="mb-6">
-        <h3 id={`${keyId}-h`} className={heading}>Gemini API key</h3>
-        <p className="mb-3 text-sm text-zinc-300">
-          Status:{' '}
+        <h3 id={`${keyId}-h`} className={heading}>{s.keyHeading}</h3>
+        <p className="mb-3 text-sm text-muted">
+          {s.status}{' '}
           {api.keyConfigured === null ? (
-            <Badge>Checking…</Badge>
+            <Badge>{t.common.checking}</Badge>
           ) : !api.keyConfigured ? (
-            <Badge>No key</Badge>
-          ) : api.lastTest?.ok ? (
-            <Badge tone="good">Connected · verified{api.lastTest.model ? ` (${api.lastTest.model})` : ''}</Badge>
-          ) : api.lastTest ? (
-            <Badge tone="warn">Connection test failed</Badge>
+            <Badge>{s.noKey}</Badge>
+          ) : lastTest?.ok ? (
+            <Badge tone="good">{s.connectedVerified(lastTest.model)}</Badge>
+          ) : lastTest ? (
+            <Badge tone="warn">{s.testFailed}</Badge>
           ) : (
-            <Badge tone="warn">Key set (not verified)</Badge>
+            <Badge tone="warn">{s.notVerified}</Badge>
           )}
         </p>
         <form onSubmit={onSaveKey}>
-          <label htmlFor={keyId} className="mb-1 block text-sm text-zinc-300">New key</label>
+          <label htmlFor={keyId} className="mb-1 block text-sm text-muted">{s.newKey}</label>
           <input
             id={keyId}
             type="password"
             autoComplete="off"
+            dir="ltr"
             spellCheck={false}
             value={keyValue}
             onChange={(e) => setKeyValue(e.target.value)}
             maxLength={LIMITS.apiKeyMax}
-            placeholder="Paste your Gemini API key"
-            className={input}
+            placeholder={s.keyPlaceholder}
+            className={field}
           />
-          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-            Held in the backend’s memory only. Never written to disk, logged, or sent back to this page. It is forgotten when the server restarts.
-          </p>
+          <p className="mt-2 text-xs leading-relaxed text-subtle">{s.keyPrivacy}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="submit" size="sm" disabled={savingKey || keyValue.trim().length < LIMITS.apiKeyMin}>Save key</Button>
-            <Button size="sm" variant="secondary" onClick={onRemoveKey} disabled={!api.keyConfigured}>Remove key</Button>
+            <Button type="submit" size="sm" disabled={savingKey || keyValue.trim().length < LIMITS.apiKeyMin}>{s.saveKey}</Button>
+            <Button size="sm" variant="secondary" onClick={onRemoveKey} disabled={!api.keyConfigured}>{s.removeKey}</Button>
           </div>
         </form>
         <NoteLine note={keyNote} />
       </section>
 
-      <section className="mb-6" aria-label="Connection test">
-        <h3 className={heading}>Connection test</h3>
-        <p className="mb-3 text-sm text-zinc-300">
-          Sends <strong className="font-medium text-white">one model-metadata request</strong> to Gemini. It does not generate text, and it counts
-          against the non-generation budget ({usage ? `${usage.remaining.nonGeneration} left today` : 'unknown'}). It runs only when you press the button.
-        </p>
-        <Button size="sm" variant="secondary" onClick={onTest} disabled={!canTest}>{testing ? 'Testing…' : 'Test connection'}</Button>
-        {testHint && <p className="mt-2 text-xs text-zinc-400">{testHint}</p>}
+      <section className="mb-6" aria-label={s.testHeading}>
+        <h3 className={heading}>{s.testHeading}</h3>
+        <p className="mb-3 text-sm text-muted">{s.testExplain(usage ? s.remainingToday(usage.remaining.nonGeneration) : t.common.unknown)}</p>
+        <Button size="sm" variant="secondary" onClick={() => void api.testConnection()} disabled={!canTest}>{testing ? s.testing : s.testButton}</Button>
+        {testHint && <p className="mt-2 text-xs text-subtle">{testHint}</p>}
         <NoteLine note={testNote} />
       </section>
 
-      <section aria-label="Usage and budgets">
+      <section aria-label={s.usageHeading}>
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h3 className={heading + ' mb-0'}>Usage today</h3>
-          {usageStateBadge(usage)}
+          <h3 className="text-base font-semibold text-strong">{s.usageHeading}</h3>
+          {usageStateBadge(usage, s)}
         </div>
         {usage && today ? (
           <>
-            <p className="mb-2 text-xs text-zinc-400">Budgets count requests; they are not a spending limit.</p>
+            <p className="mb-2 text-xs text-subtle">{s.budgetsAreCounts}</p>
             <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-              <dt className="text-zinc-400">Generation requests</dt>
-              <dd className="text-right text-white">{today.generation.requests} of {usage.settings.generationBudget}</dd>
-              <dt className="text-zinc-400">Non-generation requests</dt>
-              <dd className="text-right text-white">{today.nonGeneration.requests} of {usage.settings.nonGenerationBudget}</dd>
-              <dt className="text-zinc-400">Estimated cost today</dt>
-              <dd className="text-right text-white">
-                {today.estimatedCostUsd > 0 || today.missingMetrics.cost === 0 ? `≈ $${today.estimatedCostUsd.toFixed(6)} (Estimated)` : 'N/A'}
+              <dt className="text-subtle">{s.generationRequests}</dt>
+              <dd className="text-end text-strong">{s.of(today.generation.requests, usage.settings.generationBudget)}</dd>
+              <dt className="text-subtle">{s.nonGenerationRequests}</dt>
+              <dd className="text-end text-strong">{s.of(today.nonGeneration.requests, usage.settings.nonGenerationBudget)}</dd>
+              <dt className="text-subtle">{s.costToday}</dt>
+              <dd className="text-end text-strong">
+                {today.estimatedCostUsd > 0 || today.missingMetrics.cost === 0 ? s.estimated(today.estimatedCostUsd.toFixed(6)) : 'N/A'}
               </dd>
             </dl>
             {today.missingMetrics.cost > 0 && (
-              <p className="mb-2 text-xs text-zinc-400">
-                {today.missingMetrics.cost} request(s) today had no usable cost data and are not in the estimate.
+              <p className="mb-2 text-xs text-subtle">
+                {s.missingCost(today.missingMetrics.cost)}
               </p>
             )}
             {(today.generation.ambiguous + today.nonGeneration.ambiguous > 0 || today.generation.unresolved + today.nonGeneration.unresolved > 0) && (
-              <p className="mb-2 text-xs text-zinc-400">
-                Some requests ended without a confirmed outcome (timeout, dropped connection or interrupted run). They are counted as used.
+              <p className="mb-2 text-xs text-subtle">
+                {s.ambiguous}
               </p>
             )}
             {usage.orphans > 0 && (
-              <p role="status" className="mb-2 text-xs text-amber-300">
-                {usage.orphans} earlier request(s) have not confirmed completion. A timeout does not prove the provider stopped working.
+              <p role="status" className="mb-2 text-xs text-warning">
+                {s.orphans(usage.orphans)}
               </p>
             )}
           </>
         ) : (
-          <p className="text-sm text-zinc-400">Usage is not available.</p>
+          <p className="text-sm text-subtle">{s.usageUnavailable}</p>
         )}
 
         <form noValidate onSubmit={onSaveSettings} className="grid gap-3 sm:grid-cols-3">
           {(
             [
-              ['generationBudget', 'Generation / day', LIMITS.budgetMax],
-              ['nonGenerationBudget', 'Non-generation / day', LIMITS.budgetMax],
-              ['defaultMaxOutputTokens', 'Default max output tokens', 65536],
+              ['generationBudget', s.generationPerDay, LIMITS.budgetMax],
+              ['nonGenerationBudget', s.nonGenerationPerDay, LIMITS.budgetMax],
+              ['defaultMaxOutputTokens', s.maxOutput, 65536],
             ] as const
           ).map(([k, label, max]) => (
-            <label key={k} className="text-sm text-zinc-300">
+            <label key={k} className="flex flex-col justify-between text-sm text-muted">
               {label}
               <input
                 type="number"
@@ -228,34 +222,32 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
                 value={shown(k)}
                 disabled={!usageOk}
                 onChange={(e) => setEdits({ ...edits, [k]: e.target.value })}
-                className={input + ' mt-1'}
+                className={field + ' mt-1'}
               />
             </label>
           ))}
           <div className="sm:col-span-3">
-            <Button type="submit" size="sm" variant="secondary" disabled={!usageOk}>Save settings</Button>
+            <Button type="submit" size="sm" variant="secondary" disabled={!usageOk}>{s.saveSettings}</Button>
           </div>
         </form>
         <NoteLine note={settingsNote} />
 
         {usage && usage.state !== 'ok' && (
-          <div className="mt-4 rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-sm text-red-200">
+          <div className="mt-4 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
             <p className="mb-2">
-              {usage.state === 'blocked'
-                ? 'The usage file was corrupt and has been backed up. All AI requests stay blocked until you reset usage tracking.'
-                : 'Usage tracking could not be saved, so all AI requests are blocked until you reset it.'}
+              {usage.state === 'blocked' ? s.corruptExplain : s.degradedExplain}
             </p>
             <label className="mb-2 flex items-center gap-2">
               <input type="checkbox" checked={confirmReset} onChange={(e) => setConfirmReset(e.target.checked)} />
-              I understand today’s counters will start from zero.
+              {s.resetAck}
             </label>
-            <Button size="sm" variant="secondary" disabled={!confirmReset} onClick={onReset}>Reset usage tracking</Button>
+            <Button size="sm" variant="secondary" disabled={!confirmReset} onClick={onReset}>{s.resetButton}</Button>
           </div>
         )}
       </section>
 
       <div className="mt-6 flex justify-end">
-        <Button variant="secondary" onClick={onClose}>Close</Button>
+        <Button variant="secondary" onClick={onClose}>{t.common.close}</Button>
       </div>
     </Modal>
   );

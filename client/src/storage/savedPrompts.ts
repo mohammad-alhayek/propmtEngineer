@@ -1,4 +1,4 @@
-import type { PromptInput, RunResult, SavedPrompt } from '@promptforge/shared';
+import { scanSecrets, type PromptInput, type RunResult, type SavedPrompt } from '@promptforge/shared';
 
 // Minimal typed LocalStorage wrapper for saved prompts (Phase 3). The Library UI, categories,
 // search and the standalone-run cap arrive in Phase 4.
@@ -10,6 +10,14 @@ interface Stored {
   version: number;
   items: SavedPrompt[];
 }
+// LocalStorage must never hold keys or tokens. Each string is checked on its own, so nothing is
+// matched across field boundaries.
+const SECRET_MESSAGE = 'The text looks like it contains a secret (key or token). Remove it before saving. Nothing was saved.';
+function hasSecret(v: unknown): boolean {
+  if (typeof v === 'string') return scanSecrets(v) !== null;
+  return typeof v === 'object' && v !== null && Object.values(v).some(hasSecret);
+}
+
 export type SaveResult = { ok: true; item: SavedPrompt } | { ok: false; message: string };
 
 function read(): Stored | null {
@@ -46,6 +54,7 @@ export function saveResultAsPrompt(title: string, run: RunResult): SaveResult {
     lastRun: run,
     source: 'playground',
   };
+  if (hasSecret(item)) return { ok: false, message: SECRET_MESSAGE };
   const next = JSON.stringify({ version: VERSION, items: [item, ...store.items] });
   if (next.length * 2 > MAX_STORAGE_BYTES) {
     return { ok: false, message: 'Browser storage is full (about 3 MB). Nothing was saved; delete saved prompts to free space.' };
@@ -99,6 +108,7 @@ export function addLibraryPrompt(input: { title: string; prompt: PromptInput; ca
     updatedAt: now,
     source: input.source,
   };
+  if (hasSecret(item)) return { ok: false, message: SECRET_MESSAGE };
   const err = persist([item, ...store.items]);
   return err ? { ok: false, message: err } : { ok: true, item };
 }
@@ -116,6 +126,8 @@ export function updateLibraryPrompt(id: string, patch: Partial<Pick<SavedPrompt,
   if (patch.prompt && patch.prompt.userPrompt.trim() === '') return { ok: false, message: 'The prompt is empty.' };
   if (patch.category !== undefined) next.category = patch.category.trim() || 'Uncategorized';
   if (patch.tags) next.tags = clean(patch.tags);
+  // Only the changed fields: toggling a favorite must still work on an older entry.
+  if (hasSecret(patch)) return { ok: false, message: SECRET_MESSAGE };
   const err = persist(store.items.map((i) => (i.id === id ? next : i)));
   return err ? { ok: false, message: err } : { ok: true, item: next };
 }

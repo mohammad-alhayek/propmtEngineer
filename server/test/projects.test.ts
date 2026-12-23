@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PROJECT_LIMITS } from '@promptforge/shared';
 import { ProjectStore } from '../src/projects/store.js';
+import { FAKE } from './fakeSecrets.js';
 import { H, SECRET_KEY, makeHarness, okRaw } from './helpers.js';
 import type { Harness } from './helpers.js';
 
@@ -196,11 +197,11 @@ describe('5B instructions and knowledge', () => {
   });
 
   it.each([
-    ['Google key', 'key AIzaSyA1234567890abcdefghijklmnopqrstuv end'],
-    ['sk key', 'use sk-abcdefghijklmnopqrstuvwxyz123456'],
-    ['github', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
-    ['pem', '-----BEGIN RSA PRIVATE KEY-----\nabc'],
-    ['assignment', 'API_KEY = "abcdefghij1234567890abcd"'],
+    ['Google key', `key ${FAKE.google} end`],
+    ['sk key', `use ${FAKE.sk}`],
+    ['github', FAKE.github],
+    ['pem', `${FAKE.pem}\nabc`],
+    ['assignment', FAKE.assignment],
   ])('rejects secret-shaped content (%s) without echoing or logging it', async (_n, text) => {
     const id = await mk();
     const frag = text.slice(6, 26);
@@ -348,7 +349,7 @@ describe('5C context-aware generation', () => {
     expect((await generate(id, {}, 'gen-blocked-01')).body.data).toMatchObject({ outcome: 'blocked', historySaved: false });
     h.gateway.generateImpl = async () => okRaw({ text: 'not json' });
     expect((await generate(id, {}, 'gen-invalid-01')).body.error.code).toBe('GENERATION_INVALID');
-    h.gateway.generateImpl = async () => goodGen({ prompt: 'Use key AIzaSyA1234567890abcdefghijklmnopqrstuv' });
+    h.gateway.generateImpl = async () => goodGen({ prompt: `Use key ${FAKE.google}` });
     expect((await generate(id, {}, 'gen-secret-01')).body.error.code).toBe('GENERATION_INVALID');
     h.gateway.generateImpl = async () => gen({ prompt: 'x', notes: [], extra: 1 });
     expect((await generate(id, {}, 'gen-extra-001')).body.error.code).toBe('GENERATION_INVALID');
@@ -403,7 +404,7 @@ describe('5C context-aware generation', () => {
 
   it('rejects a secret-bearing task before any provider call', async () => {
     const id = await ready();
-    const r = await generate(id, { task: 'deploy with sk-abcdefghijklmnopqrstuvwxyz123456' });
+    const r = await generate(id, { task: `deploy with ${FAKE.sk}` });
     expect(r.body.error.code).toBe('SECRET_DETECTED');
     expect(h.gateway.generateCalls).toHaveLength(0);
   });

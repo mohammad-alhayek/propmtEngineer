@@ -12,6 +12,7 @@ import type {
   KeyStatus,
   KeyTestResult,
   ModelsInfo,
+  ProviderReason,
   ContextPreview,
   ContextPreviewRequest,
   GenerateProjectRequest,
@@ -36,26 +37,33 @@ import type {
 export type ClientErrorCode = ErrorCode | 'UNREACHABLE';
 export type ClientResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: { code: ClientErrorCode; message: string } };
+  | { ok: false; error: { code: ClientErrorCode; message: string; reason?: ProviderReason } };
+
+// Backstop for the connection test only: the server gives up on the provider after 15 s, so this
+// fires when the local server itself stops answering. It guarantees the button recovers.
+export const KEY_TEST_TIMEOUT_MS = 20_000;
 
 export interface ProjectListData {
   projects: Project[];
   corruptIds: string[];
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<ClientResult<T>> {
+async function call<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<ClientResult<T>> {
   const mutating = method !== 'GET';
+  const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
   try {
     const res = await fetch(path, {
       method,
       headers: mutating ? { 'X-PromptForge': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) } : {},
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
     });
     const json = (await res.json()) as ApiResult<T>;
     if (typeof json === 'object' && json !== null && 'ok' in json) return json;
   } catch {
     /* fall through */
   }
+  if (signal?.aborted) return { ok: false, error: { code: 'PROVIDER_TIMEOUT', message: 'The connection test did not answer in time, so the key is not verified.' } };
   return { ok: false, error: { code: 'UNREACHABLE', message: 'Cannot reach the local PromptForge server. Is it running?' } };
 }
 
@@ -69,7 +77,7 @@ export const api = {
   deleteKey: () => call<KeyStatus>('DELETE', '/api/key'),
   putSettings: (s: Partial<UsageSettings>) => call<UsageSummary>('PUT', '/api/usage/settings', s),
   resetUsage: () => call<UsageSummary>('POST', '/api/usage/reset', { confirm: true }),
-  testKey: (model?: string) => call<KeyTestResult>('POST', '/api/key/test', model ? { model } : {}),
+  testKey: (model?: string) => call<KeyTestResult>('POST', '/api/key/test', model ? { model } : {}, KEY_TEST_TIMEOUT_MS),
   analyze: (req: AnalyzeRequest) => call<AnalysisResult>('POST', '/api/analyze', req),
   generate: (req: GenerateRequest) => call<GenerateResult>('POST', '/api/generate', req),
 

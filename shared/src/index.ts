@@ -67,9 +67,20 @@ export type ErrorCode =
   | 'UNSUPPORTED_MEDIA_TYPE'
   | 'INTERNAL';
 
+// Why a provider request failed, as a fixed vocabulary. Never derived text from the provider.
+export type ProviderReason =
+  | 'invalid_key'
+  | 'permission'
+  | 'model_unavailable'
+  | 'rate_limited'
+  | 'network'
+  | 'unavailable'
+  | 'rejected'
+  | 'bad_response';
+
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: { code: ErrorCode; message: string } };
+  | { ok: false; error: { code: ErrorCode; message: string; reason?: ProviderReason } };
 
 export interface HealthInfo {
   name: string;
@@ -504,10 +515,30 @@ export interface CompareRunRequest {
   b: PromptInput;
   confirm: true;
 }
-export type SideRun = { ok: true; result: GenerateResult } | { ok: false; error: { code: ErrorCode; message: string } };
+export type SideRun = { ok: true; result: GenerateResult } | { ok: false; error: { code: ErrorCode; message: string; reason?: ProviderReason } };
 export interface CompareRunResult {
   requestId: string;
   status: 'complete' | 'partial' | 'failed';
   sides: [SideRun, SideRun];
   replayed: boolean;
+}
+
+// Best-effort scan for secret-shaped strings, used before anything is stored or sent. It is a guard,
+// not a guarantee: it cannot recognise every format. It returns a generic label and NEVER the match.
+const SECRET_PATTERNS: [RegExp, string][] = [
+  [/AIza[0-9A-Za-z_-]{30,}/, 'a Google API key'],
+  [/\bAQ\.[0-9A-Za-z_-]{30,}/, 'a Google API key'],
+  [/\bsk-[A-Za-z0-9_-]{20,}/, 'an API key (sk-…)'],
+  [/\bgh[pousr]_[A-Za-z0-9]{30,}/, 'a GitHub token'],
+  [/\bgithub_pat_[A-Za-z0-9_]{30,}/, 'a GitHub token'],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, 'an AWS access key'],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'],
+  [/\bBearer\s+[A-Za-z0-9._~+/-]{30,}=*/, 'a bearer token'],
+  [/\b(?:api[_-]?key|secret|token|password|passwd|pwd|client[_-]?secret)\b["']?\s*[:=]\s*["']?[A-Za-z0-9_\-./+=]{20,}/i, 'a key/secret assignment'],
+];
+
+export function scanSecrets(text: string): string | null {
+  for (const [re, label] of SECRET_PATTERNS) if (re.test(text)) return label;
+  return null;
 }

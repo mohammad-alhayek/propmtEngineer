@@ -2,16 +2,23 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import type { Project, SavedPrompt } from '@promptforge/shared';
 import { api } from '../api/client';
-import { field, hint, h2 } from '../components/project/shared';
+import { field, hint, h2, label } from '../components/project/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
+import { useI18n, type Messages, type Msg } from '../i18n';
+import { errorText, localize, type ShownError } from '../lib/errors';
 import { addLibraryPrompt, deleteLibraryPrompt, libraryReadable, listSavedPrompts, searchLibrary, updateLibraryPrompt } from '../storage/savedPrompts';
 
 const splitTags = (s: string) => s.split(',');
+// The two categories the app itself assigns are shown translated; stored values never change.
+const categoryName = (t: Messages, c: string) => (c === 'Uncategorized' ? t.library.uncategorized : c === 'Project prompts' ? t.library.projectCategory : c);
+const storageNote = (message: string): Msg => (m) => localize(m, message, m.errors.code.INTERNAL);
 
 export default function Library() {
+  const { t } = useI18n();
+  const x = t.library;
   const navigate = useNavigate();
   const [items, setItems] = useState<SavedPrompt[]>([]);
   const [readable, setReadable] = useState(true);
@@ -25,7 +32,7 @@ export default function Library() {
   const [system, setSystem] = useState('');
   const [cat, setCat] = useState('');
   const [tags, setTags] = useState('');
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: Msg } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [target, setTarget] = useState('');
@@ -35,11 +42,11 @@ export default function Library() {
     setItems(listSavedPrompts());
   }
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       load();
       void api.listProjects().then((r) => r.ok && setProjects(r.data.projects)); // local read
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, []);
 
   const categories = useMemo(() => [...new Set(items.map((i) => i.category))].sort(), [items]);
@@ -69,88 +76,87 @@ export default function Library() {
     const prompt = { userPrompt: text, ...(system.trim() ? { systemPrompt: system } : {}) };
     const r = editing === 'new' ? addLibraryPrompt({ title, prompt, category: cat, tags: splitTags(tags), source: 'manual' }) : updateLibraryPrompt(editing as string, { title, prompt, category: cat, tags: splitTags(tags) });
     if (r.ok) {
-      setNote({ ok: true, text: editing === 'new' ? 'Prompt added.' : 'Prompt updated.' });
+      const added = editing === 'new';
+      setNote({ ok: true, text: (m) => (added ? m.library.added : m.library.updated) });
       setEditing(null);
       load();
-    } else setNote({ ok: false, text: r.message });
+    } else setNote({ ok: false, text: storageNote(r.message) });
   }
   function onDelete(id: string) {
     const r = deleteLibraryPrompt(id);
     setConfirmDelete(null);
-    setNote(r.ok ? { ok: true, text: 'Prompt deleted from the Library. Project history is unaffected.' } : { ok: false, text: r.message ?? 'Could not delete.' });
+    setNote(r.ok ? { ok: true, text: (m) => m.library.deleted } : { ok: false, text: r.message ? storageNote(r.message) : (m) => m.library.couldNotDelete });
     if (r.ok) load();
   }
   function onFavorite(i: SavedPrompt) {
     const r = updateLibraryPrompt(i.id, { favorite: !i.favorite });
-    if (!r.ok) setNote({ ok: false, text: r.message });
+    if (!r.ok) setNote({ ok: false, text: storageNote(r.message) });
     load();
   }
   async function onCopy(i: SavedPrompt) {
     try {
       await navigator.clipboard.writeText(i.prompt.userPrompt);
-      setNote({ ok: true, text: 'Copied to the clipboard.' });
+      setNote({ ok: true, text: (m) => m.common.copied });
     } catch {
-      setNote({ ok: false, text: 'Copy failed. Select the text and copy it manually.' });
+      setNote({ ok: false, text: (m) => m.common.copyFailed });
     }
   }
   async function addToProject(i: SavedPrompt) {
-    if (!target) return setNote({ ok: false, text: 'Choose a project first.' });
+    if (!target) return setNote({ ok: false, text: (m) => m.library.chooseProject });
     const r = await api.addKnowledge(target, { name: `${i.title.slice(0, 90)}.md`, content: i.prompt.userPrompt, alwaysInclude: false });
-    setNote(r.ok ? { ok: true, text: `Added “${i.title}” to the project as a knowledge file (not always included). The Library entry is unchanged.` } : { ok: false, text: r.error.message });
+    if (r.ok) return setNote({ ok: true, text: (m) => m.library.addedToProject(i.title) });
+    const error: ShownError = r.error;
+    setNote({ ok: false, text: (m) => errorText(m, error) });
   }
 
   return (
     <>
-      <PageHeader
-        title="Prompt Library"
-        description="Prompts you chose to keep, stored in this browser. Separate from project history. Searching and viewing never contact Gemini."
-        badge={<Badge tone="good">Available</Badge>}
-      />
-      {!readable && <Card role="alert" className="mb-4 border-red-400/30"><Badge tone="bad">Library unreadable</Badge><p className="mt-2 text-sm text-red-200">The saved data in this browser could not be read. It has not been changed or overwritten, and new saves are refused until it is fixed.</p></Card>}
+      <PageHeader title={x.title} description={x.description} />
+      {!readable && <Card role="alert" className="mb-4 border-danger/40"><Badge tone="bad">{x.unreadableBadge}</Badge><p className="mt-2 text-sm text-danger">{x.unreadable}</p></Card>}
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Card>
             <div className="grid gap-3 sm:grid-cols-4">
-              <div className="sm:col-span-2"><label htmlFor="lib-q" className="mb-1 block text-xs text-zinc-300">Search</label><input id="lib-q" className={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Title, text, category or tag" /></div>
-              <div><label htmlFor="lib-cat" className="mb-1 block text-xs text-zinc-300">Category</label><select id="lib-cat" className={field} value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All</option>{categories.map((c) => <option key={c}>{c}</option>)}</select></div>
-              <div><label htmlFor="lib-tag" className="mb-1 block text-xs text-zinc-300">Tag</label><select id="lib-tag" className={field} value={tag} onChange={(e) => setTag(e.target.value)}><option value="">All</option>{allTags.map((c) => <option key={c}>{c}</option>)}</select></div>
+              <div className="sm:col-span-2"><label htmlFor="lib-q" className="mb-1 block text-xs text-muted">{x.search}</label><input id="lib-q" dir="auto" className={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={x.searchPlaceholder} /></div>
+              <div><label htmlFor="lib-cat" className="mb-1 block text-xs text-muted">{x.category}</label><select id="lib-cat" className={field} value={category} onChange={(e) => setCategory(e.target.value)}><option value="">{x.all}</option>{categories.map((c) => <option key={c} value={c}>{categoryName(t, c)}</option>)}</select></div>
+              <div><label htmlFor="lib-tag" className="mb-1 block text-xs text-muted">{x.tag}</label><select id="lib-tag" className={field} value={tag} onChange={(e) => setTag(e.target.value)}><option value="">{x.all}</option>{allTags.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-sm text-zinc-200"><input type="checkbox" checked={favs} onChange={(e) => setFavs(e.target.checked)} />Favorites only</label>
-              <Button size="sm" onClick={startNew} disabled={!readable}>New prompt</Button>
-              <span className="text-sm text-zinc-400">{shown.length} of {items.length}</span>
+              <label className="flex items-center gap-2 text-sm text-fg"><input type="checkbox" checked={favs} onChange={(e) => setFavs(e.target.checked)} />{x.favoritesOnly}</label>
+              <Button size="sm" onClick={startNew} disabled={!readable}>{x.newPrompt}</Button>
+              <span className="text-sm text-subtle">{x.count(shown.length, items.length)}</span>
             </div>
           </Card>
-          {note && <p role="status" className={`text-sm ${note.ok ? 'text-emerald-300' : 'text-red-300'}`}>{note.text}</p>}
-          {items.length === 0 && <Card className="border-dashed"><p className="text-sm text-zinc-300">The Library is empty. Save a prompt from Projects, the Analyzer, the Playground or Comparison, or add one here.</p></Card>}
-          <ul className="space-y-3" aria-label="Library prompts">
+          {note && <p role="status" className={`text-sm ${note.ok ? 'text-success' : 'text-danger'}`}>{note.text(t)}</p>}
+          {items.length === 0 && <Card className="border-dashed"><p className="text-sm text-muted">{x.empty}</p></Card>}
+          <ul className="space-y-3" aria-label={x.list}>
             {shown.map((i) => (
               <li key={i.id}>
                 <Card>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-white">{i.favorite ? '★ ' : ''}{i.title}</span>
-                    <span className="flex flex-wrap gap-1.5"><Badge>{i.category}</Badge>{i.tags.map((t) => <Badge key={t} tone="accent">{t}</Badge>)}</span>
+                    <span dir="auto" className="min-w-0 break-words font-semibold text-strong">{i.favorite ? '★ ' : ''}{i.title}</span>
+                    <span className="flex flex-wrap gap-1.5"><Badge>{categoryName(t, i.category)}</Badge>{i.tags.map((tagName) => <Badge key={tagName} tone="accent">{tagName}</Badge>)}</span>
                   </div>
-                  <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm text-zinc-300">{i.prompt.userPrompt}</p>
-                  {i.prompt.systemPrompt && <p className={hint}>Has a system prompt.</p>}
+                  <p dir="auto" className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted">{i.prompt.userPrompt}</p>
+                  {i.prompt.systemPrompt && <p className={hint}>{x.hasSystem}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" aria-pressed={i.favorite} onClick={() => onFavorite(i)} aria-label={`${i.favorite ? 'Unfavorite' : 'Favorite'} ${i.title}`}>{i.favorite ? 'Unfavorite' : 'Favorite'}</Button>
-                    <Button size="sm" variant="secondary" onClick={() => startEdit(i)} aria-label={`Edit ${i.title}`}>Edit</Button>
-                    <Button size="sm" variant="secondary" onClick={() => void onCopy(i)} aria-label={`Copy ${i.title}`}>Copy</Button>
-                    <Button size="sm" variant="secondary" onClick={() => navigate('/playground', { state: { userPrompt: i.prompt.userPrompt } })}>Playground</Button>
-                    <Button size="sm" variant="secondary" onClick={() => navigate('/analyzer', { state: { prompt: i.prompt.userPrompt } })}>Analyzer</Button>
-                    <Button size="sm" variant="secondary" onClick={() => navigate('/comparison', { state: { a: i.prompt.userPrompt } })}>Compare</Button>
+                    <Button size="sm" variant="secondary" aria-pressed={i.favorite} onClick={() => onFavorite(i)} aria-label={i.favorite ? x.unfavoriteAria(i.title) : x.favoriteAria(i.title)}>{i.favorite ? x.unfavorite : x.favorite}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => startEdit(i)} aria-label={x.editAria(i.title)}>{t.common.edit}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => void onCopy(i)} aria-label={x.copyAria(i.title)}>{t.common.copy}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => navigate('/playground', { state: { userPrompt: i.prompt.userPrompt } })}>{x.playground}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => navigate('/analyzer', { state: { prompt: i.prompt.userPrompt } })}>{x.analyzer}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => navigate('/comparison', { state: { a: i.prompt.userPrompt } })}>{x.compare}</Button>
                     {confirmDelete === i.id ? (
-                      <><Button size="sm" variant="secondary" onClick={() => onDelete(i.id)} aria-label={`Confirm delete ${i.title}`}>Confirm delete</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)}>Keep</Button></>
+                      <><Button size="sm" variant="secondary" onClick={() => onDelete(i.id)} aria-label={x.confirmDeleteAria(i.title)}>{t.common.confirmDelete}</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)}>{t.common.keep}</Button></>
                     ) : (
-                      <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(i.id)} aria-label={`Delete ${i.title}`}>Delete</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(i.id)} aria-label={x.deleteAria(i.title)}>{t.common.delete}</Button>
                     )}
                   </div>
                   {projects.length > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <label className="sr-only" htmlFor={`proj-${i.id}`}>Project for {i.title}</label>
-                      <select id={`proj-${i.id}`} className={`${field} max-w-56`} value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Add to project…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-                      <Button size="sm" variant="secondary" onClick={() => void addToProject(i)} aria-label={`Add ${i.title} to the selected project`}>Add as knowledge</Button>
+                      <label className="sr-only" htmlFor={`proj-${i.id}`}>{x.projectFor(i.title)}</label>
+                      <select id={`proj-${i.id}`} className={`${field} max-w-56`} value={target} onChange={(e) => setTarget(e.target.value)}><option value="">{x.addToProject}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                      <Button size="sm" variant="secondary" onClick={() => void addToProject(i)} aria-label={x.addKnowledgeAria(i.title)}>{x.addKnowledge}</Button>
                     </div>
                   )}
                 </Card>
@@ -158,27 +164,27 @@ export default function Library() {
             ))}
           </ul>
         </div>
-        <div>
+        <div className="min-w-0">
           {editing ? (
-            <form noValidate onSubmit={onSave} aria-label="Prompt editor">
+            <form noValidate onSubmit={onSave} aria-label={x.editorForm}>
               <Card>
-                <h2 className={h2}>{editing === 'new' ? 'New prompt' : 'Edit prompt'}</h2>
-                <label htmlFor="le-title" className="mb-1 block text-sm font-medium text-zinc-200">Title</label>
-                <input id="le-title" className={field} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
-                <label htmlFor="le-text" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Prompt</label>
-                <textarea id="le-text" rows={8} className={field} value={text} onChange={(e) => setText(e.target.value)} />
-                <label htmlFor="le-system" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">System prompt (optional)</label>
-                <textarea id="le-system" rows={2} className={field} value={system} onChange={(e) => setSystem(e.target.value)} />
-                <label htmlFor="le-cat" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Category</label>
-                <input id="le-cat" className={field} value={cat} onChange={(e) => setCat(e.target.value)} placeholder="Uncategorized" />
-                <label htmlFor="le-tags" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Tags (comma-separated)</label>
-                <input id="le-tags" className={field} value={tags} onChange={(e) => setTags(e.target.value)} />
-                <p className={hint}>Saved in this browser (about 3 MB in total). A save that does not fit is refused and nothing is changed.</p>
-                <div className="mt-3 flex gap-2"><Button type="submit">Save</Button><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button></div>
+                <h2 className={h2}>{editing === 'new' ? x.newPrompt : x.editHeading}</h2>
+                <label htmlFor="le-title" className={label}>{x.titleLabel}</label>
+                <input id="le-title" dir="auto" className={field} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
+                <label htmlFor="le-text" className={`${label} mt-3`}>{x.prompt}</label>
+                <textarea id="le-text" dir="auto" rows={8} className={field} value={text} onChange={(e) => setText(e.target.value)} />
+                <label htmlFor="le-system" className={`${label} mt-3`}>{x.system}</label>
+                <textarea id="le-system" dir="auto" rows={2} className={field} value={system} onChange={(e) => setSystem(e.target.value)} />
+                <label htmlFor="le-cat" className={`${label} mt-3`}>{x.category}</label>
+                <input id="le-cat" dir="auto" className={field} value={cat} onChange={(e) => setCat(e.target.value)} placeholder={x.uncategorized} />
+                <label htmlFor="le-tags" className={`${label} mt-3`}>{x.tags}</label>
+                <input id="le-tags" dir="auto" className={field} value={tags} onChange={(e) => setTags(e.target.value)} />
+                <p className={hint}>{x.storageNote}</p>
+                <div className="mt-3 flex gap-2"><Button type="submit">{t.common.save}</Button><Button variant="secondary" onClick={() => setEditing(null)}>{t.common.cancel}</Button></div>
               </Card>
             </form>
           ) : (
-            <Card className="border-dashed"><p className="text-sm text-zinc-300">Select Edit on a prompt or press New prompt. Library entries are copies: editing or deleting one never changes a project’s history, and deleting history never changes the Library.</p></Card>
+            <Card className="border-dashed"><p className="text-sm text-muted">{x.select}</p></Card>
           )}
         </div>
       </div>

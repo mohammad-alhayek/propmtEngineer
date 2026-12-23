@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { LIMITS, DEFAULT_CLIENT_PORT, DEFAULT_SERVER_PORT, LOOPBACK_HOST } from '@promptforge/shared';
-import type { ErrorCode } from '@promptforge/shared';
+import type { ErrorCode, ProviderReason } from '@promptforge/shared';
 import { fail, HTTP_STATUS } from './errors.js';
 import type { Logger } from './logger.js';
 import { LARGE_BODY_BYTES, isMutating, matchRoute } from './routes.js';
@@ -27,9 +27,30 @@ export function defaultAllowedOrigins(): string[] {
   ]);
 }
 
-export function sendError(res: Response, code: ErrorCode, message: string): void {
+export function sendError(res: Response, code: ErrorCode, message: string, reason?: ProviderReason): void {
   res.locals['errorCode'] = code;
-  res.status(HTTP_STATUS[code]).json(fail(code, message));
+  res.status(HTTP_STATUS[code]).json(fail(code, message, reason));
+}
+
+// A refused body is read and discarded before answering. Replying while the client is still writing
+// lets the socket close with unread data, which resets the connection: the client then sees
+// ECONNRESET instead of the 413. Draining is bounded in size and time.
+const DRAIN_MAX_BYTES = 4 * 1024 * 1024;
+const DRAIN_TIMEOUT_MS = 2_000;
+
+function rejectTooLarge(req: Request, res: Response, declared: number): void {
+  const reply = (): void => {
+    clearTimeout(timer);
+    if (!res.headersSent) sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
+  };
+  const timer = setTimeout(reply, DRAIN_TIMEOUT_MS);
+  if (declared > DRAIN_MAX_BYTES) {
+    res.setHeader('Connection', 'close');
+    return reply();
+  }
+  req.once('end', reply);
+  req.once('error', reply);
+  req.resume();
 }
 
 export interface SecurityOptions {
@@ -62,7 +83,7 @@ export function securityMiddleware(opts: SecurityOptions) {
     if (!isAllowedHost(req.headers.host)) return sendError(res, 'FORBIDDEN', 'Host not allowed.');
     const declared = Number(req.headers['content-length'] ?? 0);
     const maxBody = match.kind === 'route' && match.route.large ? LARGE_BODY_BYTES : LIMITS.requestBodyBytes;
-    if (Number.isFinite(declared) && declared > maxBody) return sendError(res, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
+    if (Number.isFinite(declared) && declared > maxBody) return rejectTooLarge(req, res, declared);
     if (match.kind === 'none') return sendError(res, 'NOT_FOUND', 'Not found.');
     if (match.kind === 'wrong-method') {
       res.setHeader('Allow', match.allow.join(', '));

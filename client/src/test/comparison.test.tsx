@@ -72,7 +72,9 @@ describe('6A local comparison', () => {
     expect(within(cardA).getByText(/system prompt, which is not loaded/)).toBeInTheDocument();
     const cardB = screen.getByLabelText('Prompt B');
     fireEvent.click(within(cardB).getByLabelText('Project history'));
-    fireEvent.change(await within(cardB).findByLabelText('Project for prompt B'), { target: { value: pid } });
+    // The project list arrives asynchronously: wait for the option before choosing it.
+    await within(cardB).findByRole('option', { name: 'Billing' });
+    fireEvent.change(within(cardB).getByLabelText('Project for prompt B'), { target: { value: pid } });
     await waitFor(() => expect(within(cardB).getByRole('option', { name: 'Past task' })).toBeInTheDocument());
     fireEvent.change(within(cardB).getByLabelText('History entry for prompt B'), { target: { value: 'h1' } });
     await waitFor(() => expect(screen.getByLabelText('Prompt B text')).toHaveValue('FROM-HISTORY'));

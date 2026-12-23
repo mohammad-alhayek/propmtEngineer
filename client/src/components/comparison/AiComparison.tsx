@@ -1,22 +1,25 @@
 import { useRef, useState } from 'react';
-import { COMPARE_CRITERIA, COMPARE_CRITERION_LABELS, LIMITS } from '@promptforge/shared';
+import { COMPARE_CRITERIA, LIMITS } from '@promptforge/shared';
 import type { CompareEvaluationResult, PromptFindings } from '@promptforge/shared';
 import { useApi } from '../../context/ApiContext';
+import { useI18n } from '../../i18n';
 import { MetricsPanel } from '../MetricsPanel';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { ErrorCard, field, hint, h2, type ApiError } from '../project/shared';
+import { ErrorCard, field, hint, h2, label, type ApiError } from '../project/shared';
 
 function Findings({ title, f }: { title: string; f: PromptFindings }) {
-  const lists: [string, string[]][] = [['Strengths', f.strengths], ['Weaknesses', f.weaknesses], ['Missing requirements', f.missingRequirements], ['Unnecessary instructions', f.unnecessaryInstructions]];
+  const { t } = useI18n();
+  const x = t.analyzer;
+  const lists: [string, string[]][] = [[x.strengths, f.strengths], [x.weaknesses, f.weaknesses], [x.missing, f.missingRequirements], [t.comparison.ai.unnecessary, f.unnecessaryInstructions]];
   return (
     <Card aria-label={title}>
       <h2 className={h2}>{title}</h2>
       {lists.map(([name, items]) => (
         <div key={name} className="mb-3 last:mb-0">
-          <p className="text-sm font-medium text-white">{name}</p>
-          {items.length === 0 ? <p className="text-sm text-zinc-400">None noted.</p> : <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-zinc-200">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>}
+          <p className="text-sm font-medium text-strong">{name}</p>
+          {items.length === 0 ? <p className="text-sm text-subtle">{t.comparison.ai.noneNoted}</p> : <ul dir="auto" className="mt-1 list-disc space-y-1 ps-5 text-sm text-fg">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>}
         </div>
       ))}
     </Card>
@@ -24,6 +27,8 @@ function Findings({ title, f }: { title: string; f: PromptFindings }) {
 }
 
 export function AiComparison({ a, b }: { a: string; b: string }) {
+  const { t } = useI18n();
+  const x = t.comparison.ai;
   const ctx = useApi();
   const { models, usage } = ctx;
   const [modelId, setModelId] = useState<string | null>(null);
@@ -35,7 +40,7 @@ export function AiComparison({ a, b }: { a: string; b: string }) {
   const model = models?.models.find((m) => m.id === (modelId ?? models.models.find((x) => x.recommended)?.id ?? models.models[0]?.id));
   const remaining = usage?.remaining.generation ?? 0;
   const tooLong = a.length > LIMITS.analyzePromptChars || b.length > LIMITS.analyzePromptChars;
-  const blockReason = !models ? 'Loading models…' : ctx.keyConfigured !== true ? 'Set an API key in API Settings first.' : usage?.state !== 'ok' ? 'Usage tracking is blocked or unreliable. Open API Settings to resolve it.' : remaining <= 0 ? 'The daily generation budget is used up.' : a.trim() === '' || b.trim() === '' ? 'Both prompts need text.' : tooLong ? `Each prompt must be at most ${LIMITS.analyzePromptChars.toLocaleString('en-US')} characters.` : !confirm ? 'Tick the confirmation to enable the request.' : null;
+  const blockReason = !models ? t.common.loadingModels : ctx.keyConfigured !== true ? t.common.setKeyFirst : usage?.state !== 'ok' ? t.common.usageBlocked : remaining <= 0 ? t.common.budgetUsedUp : a.trim() === '' || b.trim() === '' ? x.needBoth : tooLong ? x.tooLong(LIMITS.analyzePromptChars.toLocaleString('en-US')) : !confirm ? x.needConfirm : null;
 
   async function onEvaluate() {
     if (inFlight.current || running || blockReason || !model) return;
@@ -53,46 +58,48 @@ export function AiComparison({ a, b }: { a: string; b: string }) {
 
   const as = result?.assessment ?? null;
   return (
-    <div className="space-y-4" aria-label="AI comparison">
+    <div className="space-y-4" aria-label={t.comparison.modeAi}>
       <Card>
-        <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">AI comparison</h2><Badge tone="accent">Subjective assessment</Badge></div>
-        <p className="text-sm text-zinc-300">Gemini evaluates both prompts as text and does not run either. One structured request; up to 8,192 output tokens; no automatic retry.</p>
-        <label htmlFor="ai-model" className="mb-1 mt-3 block text-sm font-medium text-zinc-200">Evaluator model</label>
+        <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold text-strong">{t.comparison.modeAi}</h2><Badge tone="accent">{x.badge}</Badge></div>
+        <p className="text-sm text-muted">{x.explain}</p>
+        <label htmlFor="ai-model" className={`${label} mt-3`}>{x.model}</label>
         <select id="ai-model" className={field} value={model?.id ?? ''} disabled={running || !models} onChange={(e) => setModelId(e.target.value)}>
-          {models?.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.recommended ? ' (recommended)' : ''}</option>)}
+          {models?.models.map((m) => <option key={m.id} value={m.id}>{m.label}{m.recommended ? ` ${t.common.recommended}` : ''}</option>)}
         </select>
-        <label className="mt-3 flex items-start gap-2 text-sm text-zinc-200"><input type="checkbox" checked={confirm} disabled={running} onChange={(e) => setConfirm(e.target.checked)} /><span>I confirm sending both prompts to Gemini for evaluation (1 generation request).</span></label>
+        <label className="mt-3 flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={confirm} disabled={running} onChange={(e) => setConfirm(e.target.checked)} /><span>{x.confirm}</span></label>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button disabled={running || blockReason !== null} onClick={() => void onEvaluate()}>{running ? 'Evaluating…' : 'Evaluate with AI (1 generation request)'}</Button>
-          <span className="text-sm text-zinc-400">{usage ? `${remaining} left today` : ''}</span>
+          <Button disabled={running || blockReason !== null} onClick={() => void onEvaluate()}>{running ? x.running : x.button}</Button>
+          <span className="text-sm text-subtle">{usage ? t.common.leftToday(remaining) : ''}</span>
         </div>
         {blockReason && !running && <p className={hint}>{blockReason}</p>}
       </Card>
-      {running && <Card><p className="text-sm text-zinc-300">Evaluating… This cannot be cancelled once sent, and the request is counted whatever happens.</p></Card>}
+      {running && <Card><p className="text-sm text-muted">{t.common.waitNote(x.running)}</p></Card>}
       {error && <ErrorCard error={error} />}
-      {result?.outcome === 'blocked' && <Card role="alert" className="border-red-400/30"><Badge tone="bad">Blocked</Badge><p className="mt-2 text-sm text-red-200">No assessment was produced; the provider blocked the request{result.blockReason ? ` (${result.blockReason})` : ''}. It was still counted against your budget.</p></Card>}
+      {result?.outcome === 'blocked' && <Card role="alert" className="border-danger/40"><Badge tone="bad">{t.common.blocked}</Badge><p className="mt-2 text-sm text-danger">{x.blocked}{result.blockReason ? ` (${result.blockReason})` : ''}{x.stillCounted}</p></Card>}
       {as && result && (
         <>
-          <Card aria-label="Recommendation">
-            <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">Recommendation</h2><Badge tone="accent">Subjective</Badge></div>
-            <p data-testid="verdict" className="text-lg font-semibold text-white">{as.recommendation.verdict === 'none' ? 'No clear preference' : `Prompt ${as.recommendation.verdict} is preferred`}</p>
-            <p className="mt-1 text-sm text-zinc-200">{as.recommendation.reasoning}</p>
-            <p className={hint}>This is the model’s opinion, not a measurement. It is not based on length, speed or cost, and neither prompt was run. Judge it against your own goal.</p>
+          <Card aria-label={x.recommendation}>
+            <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold text-strong">{x.recommendation}</h2><Badge tone="accent">{x.subjective}</Badge></div>
+            <p data-testid="verdict" className="text-lg font-semibold text-strong">{as.recommendation.verdict === 'none' ? x.noPreference : x.preferred(as.recommendation.verdict)}</p>
+            <p dir="auto" className="mt-1 text-sm text-fg">{as.recommendation.reasoning}</p>
+            <p className={hint}>{x.opinion}</p>
           </Card>
-          <Card aria-label="Criteria">
-            <h2 className={h2}>Criteria <span className="font-normal normal-case text-zinc-400">(subjective, 0–100)</span></h2>
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-zinc-400"><th scope="col" className="py-1 font-medium">Criterion</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Note</th></tr></thead>
-              <tbody>
-                {COMPARE_CRITERIA.map((c) => (
-                  <tr key={c} className="border-t border-line/60 align-top text-zinc-100"><th scope="row" className="py-1.5 pr-2 text-left font-normal text-zinc-200">{COMPARE_CRITERION_LABELS[c]}</th><td className="pr-3">{as.scores[c].a}</td><td className="pr-3">{as.scores[c].b}</td><td className="text-zinc-300">{as.scores[c].note}</td></tr>
-                ))}
-              </tbody>
-            </table>
+          <Card aria-label={x.criteriaAria}>
+            <h2 className={h2}>{x.criteriaAria} <span className="text-sm font-normal text-subtle">{x.qualifier}</span></h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="text-subtle"><th scope="col" className="py-1 text-start font-medium">{t.common.criterionColumn}</th><th scope="col" className="text-start">A</th><th scope="col" className="text-start">B</th><th scope="col" className="text-start">{t.common.noteColumn}</th></tr></thead>
+                <tbody>
+                  {COMPARE_CRITERIA.map((c) => (
+                    <tr key={c} className="border-t border-line align-top text-fg"><th scope="row" className="py-1.5 pe-2 text-start font-normal text-fg">{x.criterion[c]}</th><td className="pe-3">{as.scores[c].a}</td><td className="pe-3">{as.scores[c].b}</td><td dir="auto" className="text-muted">{as.scores[c].note}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
-          <div className="grid gap-4 md:grid-cols-2"><Findings title="Prompt A" f={as.a} /><Findings title="Prompt B" f={as.b} /></div>
-          <MetricsPanel metrics={result.metrics} title="Evaluation request usage" />
-          {result.replayed && <p className={hint}>Shown from an identical earlier request; no new provider call was made.</p>}
+          <div className="grid gap-4 md:grid-cols-2"><Findings title={t.comparison.source.heading('A')} f={as.a} /><Findings title={t.comparison.source.heading('B')} f={as.b} /></div>
+          <MetricsPanel metrics={result.metrics} title={x.usageTitle} />
+          {result.replayed && <p className={hint}>{t.common.replayed}</p>}
         </>
       )}
     </div>

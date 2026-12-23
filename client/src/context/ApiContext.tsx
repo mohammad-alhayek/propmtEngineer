@@ -1,12 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AnalysisResult, AnalyzeRequest, CompareEvaluationRequest, CompareEvaluationResult, CompareRunRequest, CompareRunResult, GenerateProjectRequest, GenerateRequest, ProjectGenerateResult, SummarizeMemoryRequest, SummarizeMemoryResult, GenerateResult, KeyTestResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
+import type { AnalysisResult, AnalyzeRequest, CompareEvaluationRequest, CompareEvaluationResult, CompareRunRequest, CompareRunResult, GenerateProjectRequest, GenerateRequest, ProjectGenerateResult, SummarizeMemoryRequest, SummarizeMemoryResult, GenerateResult, ModelsInfo, UsageSettings, UsageSummary } from '@promptforge/shared';
 import { api, type ClientResult } from '../api/client';
+import type { ShownError } from '../lib/errors';
 
-export interface ConnectionTest {
-  ok: boolean;
-  model?: string;
-  message?: string;
-}
+export type ConnectionTest = { ok: true; model: string } | { ok: false; error: ShownError };
 
 interface ApiState {
   /** null until the first local status read completes. */
@@ -17,10 +14,12 @@ interface ApiState {
   usage: UsageSummary | null;
   /** Result of the last explicit connection test for the current key; null if none. */
   lastTest: ConnectionTest | null;
+  /** true while a connection test is in flight; a second one cannot start. */
+  testing: boolean;
   refresh: () => Promise<void>;
   saveKey: (key: string) => Promise<ClientResult<unknown>>;
   removeKey: () => Promise<ClientResult<unknown>>;
-  testConnection: (model?: string) => Promise<ClientResult<KeyTestResult>>;
+  testConnection: (model?: string) => Promise<void>;
   saveSettings: (s: Partial<UsageSettings>) => Promise<ClientResult<unknown>>;
   resetUsage: () => Promise<ClientResult<unknown>>;
   analyze: (req: AnalyzeRequest) => Promise<ClientResult<AnalysisResult>>;
@@ -47,7 +46,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<ModelsInfo | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [lastTest, setLastTest] = useState<ConnectionTest | null>(null);
+  const [testing, setTesting] = useState(false);
   const mounted = useRef(true);
+  const testLock = useRef(false);
+  // Advances whenever the stored key changes, so a result for an earlier key is discarded.
+  const keyEpoch = useRef(0);
 
   const refreshUsage = useCallback(async () => {
     const r = await api.getUsage();
@@ -58,7 +61,13 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     const [k, m, u] = await Promise.all([api.getKeyStatus(), api.getModels(), api.getUsage()]);
     if (!mounted.current) return;
     setServerReachable(k.ok || k.error.code !== 'UNREACHABLE');
-    if (k.ok) setKeyConfigured(k.data.configured);
+    if (k.ok) {
+      setKeyConfigured(k.data.configured);
+      if (!k.data.configured) {
+        keyEpoch.current++; // e.g. the server restarted and forgot the key
+        setLastTest(null);
+      }
+    }
     if (m.ok) setModels(m.data);
     if (u.ok) setUsage(u.data);
   }, []);
@@ -80,10 +89,12 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       models,
       usage,
       lastTest,
+      testing,
       refresh,
       async saveKey(key) {
         const r = await api.putKey(key);
         if (r.ok) {
+          keyEpoch.current++;
           setKeyConfigured(true);
           setLastTest(null); // a new key has not been verified
         }
@@ -92,16 +103,29 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       async removeKey() {
         const r = await api.deleteKey();
         if (r.ok) {
+          keyEpoch.current++;
           setKeyConfigured(false);
           setLastTest(null);
         }
         return r;
       },
       async testConnection(model) {
-        const r = await api.testKey(model);
-        setLastTest(r.ok ? { ok: true, model: r.data.model } : { ok: false, message: r.error.message });
-        await refreshUsage();
-        return r;
+        if (testLock.current) return;
+        testLock.current = true;
+        setTesting(true);
+        setLastTest(null); // an earlier verdict says nothing about this attempt
+        const epoch = keyEpoch.current;
+        try {
+          const r = await api.testKey(model);
+          if (epoch !== keyEpoch.current || !mounted.current) return;
+          // Success only when the server says the provider was reached.
+          if (r.ok && r.data.reachable === true) setLastTest({ ok: true, model: r.data.model });
+          else setLastTest({ ok: false, error: r.ok ? { code: 'INTERNAL', message: 'Unexpected server error.' } : r.error });
+        } finally {
+          testLock.current = false;
+          setTesting(false);
+          void refreshUsage();
+        }
       },
       async saveSettings(s) {
         const r = await api.putSettings(s);
@@ -144,7 +168,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         return r;
       },
     }),
-    [keyConfigured, serverReachable, models, usage, lastTest, refresh, refreshUsage],
+    [keyConfigured, serverReachable, models, usage, lastTest, testing, refresh, refreshUsage],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

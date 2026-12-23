@@ -39,13 +39,14 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
+const TRANSPORT_KEY = 'SENTINEL-TRANSPORT-KEY';
 const gw = () => createGeminiGateway({ apiVersion: 'v1beta', deadlineMs: 5_000, baseUrl });
 
 describe('production SDK transport (no injected fetch)', () => {
   it('completes a gemini-3.8-flash / low thinking / 1024 token generate request', async () => {
     seen.length = 0;
     const out = await gw().generate({
-      apiKey: 'SENTINEL-TRANSPORT-KEY', model: 'gemini-3.8-flash', systemPrompt: 'sys', userPrompt: 'hi',
+      apiKey: TRANSPORT_KEY, model: 'gemini-3.8-flash', systemPrompt: 'sys', userPrompt: 'hi',
       temperature: null, topP: null, maxOutputTokens: 1024, thinkingLevel: 'low', signal: new AbortController().signal,
     });
     expect(out).toMatchObject({ text: 'local answer', finishReason: 'STOP' });
@@ -53,12 +54,12 @@ describe('production SDK transport (no injected fetch)', () => {
     expect(seen[0]).toMatchObject({ method: 'POST', url: '/v1beta/models/gemini-3.8-flash:generateContent' });
     expect(seen[0]?.headers['x-server-timeout']).toBe('7'); // ceil((5000 + 2000 backstop) / 1000)
     expect(seen[0]?.body?.['generationConfig']).toMatchObject({ maxOutputTokens: 1024, candidateCount: 1, thinkingConfig: { thinkingLevel: 'LOW' } });
-    expect(JSON.stringify(seen[0]?.body)).not.toContain('SENTINEL-TRANSPORT-KEY');
+    expect(JSON.stringify(seen[0]?.body)).not.toContain(TRANSPORT_KEY);
   });
 
   it('the connection check also works on the same transport', async () => {
     seen.length = 0;
-    await gw().checkKey({ apiKey: 'SENTINEL-TRANSPORT-KEY', model: 'gemini-3.8-flash', signal: new AbortController().signal });
+    await gw().checkKey({ apiKey: TRANSPORT_KEY, model: 'gemini-3.8-flash', signal: new AbortController().signal });
     expect(seen).toMatchObject([{ method: 'GET', url: '/v1beta/models/gemini-3.8-flash', body: null }]);
   });
 
@@ -67,7 +68,7 @@ describe('production SDK transport (no injected fetch)', () => {
     const dir = await mkdtemp(join(tmpdir(), 'pf-transport-'));
     try {
       const keys = new KeyStore();
-      keys.set('SENTINEL-TRANSPORT-KEY');
+      keys.set(TRANSPORT_KEY);
       const usage = await UsageStore.open({ dir, logger: silentLogger });
       const orch = new Orchestrator({ registry: loadRegistry(), keys, usage, gateway: gw(), deadlineMs: 5_000 });
       const started = Date.now();
@@ -91,7 +92,7 @@ describe('production SDK transport (no injected fetch)', () => {
     const dir = await mkdtemp(join(tmpdir(), 'pf-transport-'));
     try {
       const keys = new KeyStore();
-      keys.set('SENTINEL-TRANSPORT-KEY');
+      keys.set(TRANSPORT_KEY);
       const usage = await UsageStore.open({ dir, logger: silentLogger });
       const orch = new Orchestrator({ registry: loadRegistry(), keys, usage, gateway: createGeminiGateway({ apiVersion: 'v1beta', deadlineMs: 300, baseUrl }), deadlineMs: 300 });
       const started = Date.now();

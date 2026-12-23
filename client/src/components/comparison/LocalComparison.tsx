@@ -1,56 +1,61 @@
+import { useI18n } from '../../i18n';
 import { diffLines } from '../../lib/diff';
 import { fmtNum, fmtPct, pctDiff, textStats } from '../../lib/compare';
 import { Badge } from '../ui/Badge';
 import { Card } from '../ui/Card';
+import { h2 } from '../ui/styles';
 
 export function LocalComparison({ a, b }: { a: string; b: string }) {
+  const { t } = useI18n();
+  const x = t.comparison.local;
   const sa = textStats(a);
   const sb = textStats(b);
   const rows = [
-    ['Characters', sa.chars, sb.chars, false],
-    ['Lines', sa.lines, sb.lines, false],
-    ['Words', sa.words, sb.words, false],
-    ['Tokens', sa.tokens, sb.tokens, true],
+    [x.characters, sa.chars, sb.chars, false],
+    [x.lines, sa.lines, sb.lines, false],
+    [x.words, sa.words, sb.words, false],
+    [x.tokens, sa.tokens, sb.tokens, true],
   ] as const;
   const diff = diffLines(a, b);
   const identical = a === b;
-  const h2 = 'mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-400';
   return (
-    <div className="space-y-4" aria-label="Local comparison">
+    <div className="space-y-4" aria-label={t.comparison.modeLocal}>
       <Card>
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <h2 className={h2.replace('mb-2', '')}>Local comparison</h2>
-          <Badge tone="good">No request sent</Badge>
+          <h2 className="text-base font-semibold text-strong">{t.comparison.modeLocal}</h2>
+          <Badge tone="good">{x.noRequest}</Badge>
         </div>
-        <table className="w-full text-sm">
-          <thead><tr className="text-left text-zinc-400"><th className="py-1 font-medium" scope="col">Measure</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B vs A)</th></tr></thead>
-          <tbody>
-            {rows.map(([label, x, y, approx]) => (
-              <tr key={label} className="border-t border-line/60 text-zinc-100">
-                <th scope="row" className="py-1.5 text-left font-normal text-zinc-200">{label}{approx ? ' ≈ approx.' : ''}</th>
-                <td>{approx ? '≈ ' : ''}{fmtNum(x)}</td>
-                <td>{approx ? '≈ ' : ''}{fmtNum(y)}</td>
-                <td>{y - x > 0 ? '+' : ''}{fmtNum(y - x)} ({fmtPct(pctDiff(x, y))})</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-2 text-xs leading-relaxed text-zinc-400">Token figures are local estimates (about 4 characters per token), not provider counts. Percentages are relative to A and shown as N/A when A is empty. A shorter prompt is not a better prompt: length says nothing about clarity, completeness or fit for the task.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-start text-subtle"><th className="py-1 text-start font-medium" scope="col">{x.measure}</th><th className="text-start" scope="col">A</th><th className="text-start" scope="col">B</th><th className="text-start" scope="col">{x.diffColumn}</th></tr></thead>
+            <tbody>
+              {rows.map(([name, va, vb, approx]) => (
+                <tr key={name} className="border-t border-line text-fg">
+                  <th scope="row" className="py-1.5 text-start font-normal text-fg">{name}{approx ? ` ${x.approx}` : ''}</th>
+                  <td>{approx ? '≈ ' : ''}{fmtNum(va)}</td>
+                  <td>{approx ? '≈ ' : ''}{fmtNum(vb)}</td>
+                  <td><bdi dir="ltr">{vb - va > 0 ? '+' : ''}{fmtNum(vb - va)} ({fmtPct(pctDiff(va, vb))})</bdi></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-subtle">{x.note}</p>
       </Card>
       <Card>
-        <h2 className={h2}>Text differences</h2>
+        <h2 className={h2}>{x.textDiff}</h2>
         {identical ? (
-          <p className="text-sm text-zinc-300">The two prompts are identical.</p>
+          <p className="text-sm text-muted">{x.identical}</p>
         ) : (
-          <div aria-label="Line differences" className="max-h-96 overflow-auto rounded-lg border border-line bg-canvas p-2 font-mono text-xs">
+          <div aria-label={x.lineDiff} className="max-h-96 overflow-auto rounded-lg border border-line bg-canvas p-2 font-mono text-xs">
             {diff.map((l, i) => (
-              <div key={i} className={l.kind === 'add' ? 'bg-emerald-400/10 text-emerald-200' : l.kind === 'del' ? 'bg-red-400/10 text-red-200' : 'text-zinc-400'}>
+              <div key={i} dir="auto" className={l.kind === 'add' ? 'bg-success/10 text-success' : l.kind === 'del' ? 'bg-danger/10 text-danger' : 'text-subtle'}>
                 {l.kind === 'add' ? '+ ' : l.kind === 'del' ? '- ' : '  '}{l.text}
               </div>
             ))}
           </div>
         )}
-        <p className="mt-2 text-xs text-zinc-400">“-” lines appear only in A, “+” lines only in B.</p>
+        <p className="mt-2 text-xs text-subtle">{x.legend}</p>
       </Card>
     </div>
   );

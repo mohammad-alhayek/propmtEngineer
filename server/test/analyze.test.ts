@@ -191,7 +191,7 @@ describe('POST /api/analyze', () => {
     expect(slow.body.error.code).toBe('PROVIDER_TIMEOUT');
     h.gateway.generateImpl = async () => { throw new ProviderFailure(503, 'The provider is temporarily unavailable.'); };
     const err = await post(aBody({}, 'ana-00000002'));
-    expect(err.body.error).toEqual({ code: 'PROVIDER_ERROR', message: 'The provider is temporarily unavailable.' });
+    expect(err.body.error).toEqual({ code: 'PROVIDER_ERROR', message: 'The provider is temporarily unavailable.', reason: 'unavailable' });
     expect(h.gateway.generateCalls).toHaveLength(2);
     expect(h.usage.summary(0, 0).today.generation).toMatchObject({ requests: 2, ambiguous: 1, failure: 1 });
   });

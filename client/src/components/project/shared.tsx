@@ -1,27 +1,26 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { ClientErrorCode } from '../../api/client';
+import { useI18n, type Msg } from '../../i18n';
 import { SaveToLibrary } from '../SaveToLibrary';
-import { COUNTED, ERROR_TITLE } from '../../lib/errors';
+import { COUNTED, errorText, type ShownError } from '../../lib/errors';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 
-export const field =
-  'w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 disabled:cursor-not-allowed disabled:opacity-50';
-export const h2 = 'mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400';
-export const hint = 'mt-1 text-xs leading-relaxed text-zinc-400';
+export { field, h2, hint, label } from '../ui/styles';
 export const fmt = (n: number) => n.toLocaleString('en-US');
 
-export type ApiError = { code: ClientErrorCode; message: string };
+export type ApiError = ShownError;
 
-export function ErrorCard({ error }: { error: ApiError }) {
+/** `resend` names the button that would send a new request. */
+export function ErrorCard({ error, resend }: { error: ApiError; resend?: string }) {
+  const { t } = useI18n();
   return (
-    <Card role="alert" className="border-red-400/30">
-      <Badge tone="bad">{ERROR_TITLE[error.code] ?? 'Error'}</Badge>
-      <p className="mt-2 text-sm text-red-200">{error.message}</p>
-      {COUNTED.includes(error.code) && <p className="mt-2 text-xs text-zinc-300">This request was counted against your budget. It is not retried automatically.</p>}
-      {error.code === 'NO_KEY' && <p className="mt-2 text-xs text-zinc-300">Open “API Settings” in the sidebar to add a key.</p>}
+    <Card role="alert" className="border-danger/40">
+      <Badge tone="bad">{t.errors.title[error.code] ?? t.common.error}</Badge>
+      <p className="mt-2 text-sm text-danger">{errorText(t, error)}</p>
+      {COUNTED.includes(error.code) && <p className="mt-2 text-xs text-muted">{resend ? t.common.countedResend(resend) : t.common.countedNote}</p>}
+      {error.code === 'NO_KEY' && <p className="mt-2 text-xs text-muted">{t.common.openSettingsHint}</p>}
     </Card>
   );
 }
@@ -29,26 +28,27 @@ export function ErrorCard({ error }: { error: ApiError }) {
 // Actions on a prompt text: copy, hand over to the Playground or Analyzer (nothing runs), and an
 // explicit, separate "Save to Library" (the global Library is not the project's history).
 export function PromptActions({ prompt, defaultTitle }: { prompt: string; defaultTitle: string }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: Msg } | null>(null);
   async function copy() {
     try {
       await navigator.clipboard.writeText(prompt);
-      setNote('Copied to the clipboard.');
+      setNote({ text: (m) => m.common.copied });
     } catch {
-      setNote('Copy failed. Select the text and copy it manually.');
+      setNote({ text: (m) => m.common.copyFailed });
     }
   }
   return (
     <div className="mt-3 space-y-3">
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={() => void copy()}>Copy prompt</Button>
-        <Button size="sm" variant="secondary" onClick={() => navigate('/playground', { state: { userPrompt: prompt } })}>Open in Playground (does not run)</Button>
-        <Button size="sm" variant="secondary" onClick={() => navigate('/analyzer', { state: { prompt } })}>Open in Analyzer (does not run)</Button>
-        <Button size="sm" variant="secondary" onClick={() => navigate('/comparison', { state: { a: prompt } })}>Compare (side A, does not run)</Button>
+        <Button size="sm" variant="secondary" onClick={() => void copy()}>{t.promptActions.copy}</Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate('/playground', { state: { userPrompt: prompt } })}>{t.promptActions.playground}</Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate('/analyzer', { state: { prompt } })}>{t.promptActions.analyzer}</Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate('/comparison', { state: { a: prompt } })}>{t.promptActions.compare}</Button>
       </div>
       <SaveToLibrary text={prompt} defaultTitle={defaultTitle} source="project" />
-      {note && <p role="status" className="text-sm text-zinc-300">{note}</p>}
+      {note && <p role="status" className="text-sm text-muted">{note.text(t)}</p>}
     </div>
   );
 }

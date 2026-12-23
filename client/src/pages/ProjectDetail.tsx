@@ -10,19 +10,16 @@ import { MemoryPanel } from '../components/project/MemoryPanel';
 import { SettingsPanel } from '../components/project/SettingsPanel';
 import { ErrorCard, type ApiError } from '../components/project/shared';
 import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
+import { useI18n } from '../i18n';
 
-const TABS = [
-  ['generate', 'Generate'],
-  ['instructions', 'Instructions'],
-  ['knowledge', 'Knowledge'],
-  ['memory', 'Memory'],
-  ['history', 'History'],
-  ['settings', 'Settings'],
-] as const;
-type Tab = (typeof TABS)[number][0];
+const TABS = ['generate', 'instructions', 'knowledge', 'memory', 'history', 'settings'] as const;
+type Tab = (typeof TABS)[number];
 
 export default function ProjectDetail() {
+  const { t } = useI18n();
+  const x = t.project;
   const { projectId = '' } = useParams();
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -36,31 +33,31 @@ export default function ProjectDetail() {
     } else setError(r.error);
   }, [projectId]);
   useEffect(() => {
-    const t = setTimeout(() => void reload(), 0);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => void reload(), 0);
+    return () => clearTimeout(timer);
   }, [reload]);
 
   if (error && !project) {
     return (
       <>
-        <PageHeader title="Project" description="This project could not be opened." />
+        <PageHeader title={x.fallbackTitle} description={x.cannotOpen} />
         <ErrorCard error={error} />
-        <p className="mt-4 text-sm"><Link to="/projects" className="underline">Back to projects</Link></p>
+        <p className="mt-4 text-sm"><Link to="/projects" className="underline">{x.back}</Link></p>
       </>
     );
   }
-  if (!project) return <p className="text-sm text-zinc-300">Loading project…</p>;
+  if (!project) return <p className="text-sm text-muted">{x.loading}</p>;
 
   return (
     <>
+      <p className="mb-3 text-sm"><Link to="/projects" className="text-subtle underline hover:text-fg">{x.all}</Link></p>
       <PageHeader
-        title={project.name}
-        description="Generate prompts from this project's instructions, knowledge and approved memory. Gemini is contacted only when you press Generate or Summarize."
-        badge={<Badge tone="accent">{project.memoryVersion === 0 ? 'No memory' : `Memory v${project.memoryVersion}`}</Badge>}
+        title={<bdi>{project.name}</bdi>}
+        description={x.description}
+        badge={<Badge tone="accent">{project.memoryVersion === 0 ? t.projects.noMemory : t.projects.memoryVersion(project.memoryVersion)}</Badge>}
       />
-      <p className="-mt-5 mb-5 text-sm"><Link to="/projects" className="text-zinc-400 underline">All projects</Link></p>
-      <div role="tablist" aria-label="Project sections" className="mb-5 flex flex-wrap gap-2">
-        {TABS.map(([id, label]) => (
+      <div role="tablist" aria-label={x.sections} className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
+        {TABS.map((id) => (
           <button
             key={id}
             role="tab"
@@ -69,12 +66,18 @@ export default function ProjectDetail() {
             aria-selected={tab === id}
             aria-controls="project-panel"
             onClick={() => setTab(id)}
-            className={`rounded-lg border px-3 py-1.5 text-sm ${tab === id ? 'border-accent bg-accent/10 text-white' : 'border-line bg-panel-2 text-zinc-300 hover:border-accent/50'}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${tab === id ? 'border-accent text-strong' : 'border-transparent text-subtle hover:text-fg'}`}
           >
-            {label}
+            {x.tabs[id]}
           </button>
         ))}
       </div>
+      {!project.instructionsSet && tab !== 'instructions' && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3">
+          <p className="text-sm text-warning">{x.needInstructions}</p>
+          <Button size="sm" variant="secondary" onClick={() => setTab('instructions')}>{x.setInstructions}</Button>
+        </div>
+      )}
       <div role="tabpanel" id="project-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'generate' && <GeneratePanel project={project} />}
         {tab === 'instructions' && <InstructionsPanel project={project} onChanged={reload} />}

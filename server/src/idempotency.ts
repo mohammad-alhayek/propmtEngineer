@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { ErrorCode } from '@promptforge/shared';
+import type { ErrorCode, ProviderReason } from '@promptforge/shared';
 
 // A stored terminal outcome. Failures are stored too: after a provider call may have happened,
 // a repeat of the same requestId must not spend budget again.
 export type StoredOutcome<T> =
   | { ok: true; data: T }
-  | { ok: false; code: ErrorCode; message: string }
-  | { ok: false; code: 'IDEMPOTENCY_CONFLICT'; message: string; retained: false };
+  | { ok: false; code: ErrorCode; message: string; reason?: ProviderReason }
+  | { ok: false; code: 'IDEMPOTENCY_CONFLICT'; message: string; reason?: ProviderReason; retained: false };
 
 export type Begin<T> =
   | { kind: 'new' }
